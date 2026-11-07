@@ -2,11 +2,18 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { config } from '@leyyo/core';
 import '@leyyo/app-infra';
 import { health } from '@leyyo/app-infra';
-import { WidecolumnHost, WidecolumnUnavailableError, widecolumns } from '@leyyo/widecolumn';
+import {
+  WidecolumnHost,
+  WidecolumnUnavailableError,
+  widecolumnMetrics,
+  widecolumns,
+} from '@leyyo/widecolumn';
 import { FakeDatabase } from './fake.ts';
 
 afterEach(() => {
   widecolumns.$testReset();
+  widecolumnMetrics.$testReset();
+  health.$testReset();
   config.$testReset();
 });
 

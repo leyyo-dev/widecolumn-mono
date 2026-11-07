@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/widecolumn-hbase",
-  "version": "4.1.0",
+  "version": "4.1.1",
   "description": "The HBase driver of the Leyyo wide-column base, over the HBase REST server through @leyyo/http",
   "keywords": [
     "leyyo",

@@ -22,6 +22,13 @@ export {
   type WidecolumnErrorClass,
 } from './errors.ts';
 export { WidecolumnHost } from './host.ts';
+export {
+  widecolumnMetrics,
+  type MetricFactory,
+  type OperationResult,
+  type WidecolumnMetrics,
+  type WidecolumnOperation,
+} from './metrics.ts';
 export { InjectWidecolumn } from './inject.ts';
 export { widecolumns, type WidecolumnDatabaseClass, type WidecolumnPool } from './pool.ts';
 export {

@@ -7,6 +7,7 @@ import {
   WidecolumnUnavailableError,
   type WidecolumnErrorClass,
 } from './errors.ts';
+import { widecolumnMetrics, type WidecolumnOperation } from './metrics.ts';
 
 /** A value written to a cell: a text (stored as UTF-8) or bytes. */
 export type WidecolumnValue = string | Uint8Array;
@@ -156,11 +157,13 @@ export abstract class WidecolumnDatabase<N = unknown> {
     if (this._native !== undefined) {
       return;
     }
-    try {
-      this._native = await this.open();
-    } catch (e) {
-      throw this.mapError(e, 'connect');
-    }
+    await this._measureOperation('connect', async () => {
+      try {
+        this._native = await this.open();
+      } catch (e) {
+        throw this.mapError(e, 'connect');
+      }
+    });
   }
 
   /**
@@ -186,7 +189,21 @@ export abstract class WidecolumnDatabase<N = unknown> {
    * @throws {WidecolumnUnavailableError} when the connection is not open, and the other error
    * classes, mapped from the library's error.
    */
-  async createTable(table: string, families: readonly string[]): Promise<void> {
+  createTable(table: string, families: readonly string[]): Promise<void> {
+    return this._measureOperation('create-table', () => this._makeTable(table, families));
+  }
+
+  /**
+   * Drops a table with all its rows; nothing for a table that does not exist.
+   * @throws {WidecolumnUnavailableError} when the connection is not open, and the other error
+   * classes, mapped from the library's error.
+   */
+  dropTable(table: string): Promise<void> {
+    return this._measureOperation('drop-table', () => this._removeTable(table));
+  }
+
+  /** Creates a table: the work of `createTable`. */
+  private async _makeTable(table: string, families: readonly string[]): Promise<void> {
     this._checkTable(table);
     if (families.length === 0) {
       throw new DeveloperError(
@@ -206,12 +223,8 @@ export abstract class WidecolumnDatabase<N = unknown> {
     }
   }
 
-  /**
-   * Drops a table with all its rows; nothing for a table that does not exist.
-   * @throws {WidecolumnUnavailableError} when the connection is not open, and the other error
-   * classes, mapped from the library's error.
-   */
-  async dropTable(table: string): Promise<void> {
+  /** Drops a table: the work of `dropTable`. */
+  private async _removeTable(table: string): Promise<void> {
     this._checkTable(table);
     const native = this.getOpenNative('dropTable');
     try {
@@ -240,10 +253,23 @@ export abstract class WidecolumnDatabase<N = unknown> {
    * @throws {WidecolumnUnavailableError} when the connection is not open, and the other error
    * classes, mapped from the library's error.
    */
-  async find(
+  find(
     table: string,
     key: string,
     options: WidecolumnReadOptions = {},
+  ): Promise<WidecolumnRow<WidecolumnValue> | undefined> {
+    return this._measureOperation(
+      'find',
+      () => this._findRow(table, key, options),
+      (row) => row === undefined,
+    );
+  }
+
+  /** Reads a row: the work of `find`. */
+  private async _findRow(
+    table: string,
+    key: string,
+    options: WidecolumnReadOptions,
   ): Promise<WidecolumnRow<WidecolumnValue> | undefined> {
     this._checkTable(table);
     this._checkKey(key);
@@ -267,7 +293,12 @@ export abstract class WidecolumnDatabase<N = unknown> {
    * @throws {WidecolumnUnavailableError} when the connection is not open, and the other error
    * classes, mapped from the library's error.
    */
-  async put(table: string, key: string, cells: WidecolumnCells): Promise<void> {
+  put(table: string, key: string, cells: WidecolumnCells): Promise<void> {
+    return this._measureOperation('put', () => this._putRow(table, key, cells));
+  }
+
+  /** Writes the cells of a row: the work of `put`. */
+  private async _putRow(table: string, key: string, cells: WidecolumnCells): Promise<void> {
     this._checkTable(table);
     this._checkKey(key);
     const raw = new Map<string, Map<string, Uint8Array>>();
@@ -301,7 +332,16 @@ export abstract class WidecolumnDatabase<N = unknown> {
    * @throws {WidecolumnUnavailableError} when the connection is not open, and the other error
    * classes, mapped from the library's error.
    */
-  async delete(table: string, key: string, columns?: readonly string[]): Promise<void> {
+  delete(table: string, key: string, columns?: readonly string[]): Promise<void> {
+    return this._measureOperation('delete', () => this._deleteRow(table, key, columns));
+  }
+
+  /** Deletes a row or its cells: the work of `delete`. */
+  private async _deleteRow(
+    table: string,
+    key: string,
+    columns: readonly string[] | undefined,
+  ): Promise<void> {
     this._checkTable(table);
     this._checkKey(key);
     const parsed = this._columnsOf(columns);
@@ -335,9 +375,17 @@ export abstract class WidecolumnDatabase<N = unknown> {
    * @throws {WidecolumnUnavailableError} when the connection is not open, and the other error
    * classes, mapped from the library's error.
    */
-  async scan(
+  scan(
     table: string,
     options: WidecolumnScanOptions = {},
+  ): Promise<WidecolumnRow<WidecolumnValue>[]> {
+    return this._measureOperation('scan', () => this._scanRows(table, options));
+  }
+
+  /** Reads the rows of a range: the work of `scan`. */
+  private async _scanRows(
+    table: string,
+    options: WidecolumnScanOptions,
   ): Promise<WidecolumnRow<WidecolumnValue>[]> {
     if (!this.hasScan) {
       throw new DeveloperError(
@@ -370,13 +418,15 @@ export abstract class WidecolumnDatabase<N = unknown> {
    * @throws {WidecolumnUnavailableError} when the connection is not open, and the other error
    * classes, mapped from the library's error.
    */
-  async ping(): Promise<void> {
-    const native = this.getOpenNative('ping');
-    try {
-      await this.check(native);
-    } catch (e) {
-      throw this.mapError(e, 'ping');
-    }
+  ping(): Promise<void> {
+    return this._measureOperation('ping', async () => {
+      const native = this.getOpenNative('ping');
+      try {
+        await this.check(native);
+      } catch (e) {
+        throw this.mapError(e, 'ping');
+      }
+    });
   }
 
   /**
@@ -471,6 +521,28 @@ export abstract class WidecolumnDatabase<N = unknown> {
       throw new WidecolumnUnavailableError({ database: this.name, op });
     }
     return this._native;
+  }
+
+  /**
+   * Runs an operation and measures it for `widecolumnMetrics`: its count by result and its
+   * duration. The labels are the connection and the operation, never a table, a key or a value.
+   * `isMissing` tells a `not-found` result apart from `ok`.
+   */
+  private async _measureOperation<T>(
+    op: WidecolumnOperation,
+    work: () => Promise<T>,
+    isMissing?: (value: T) => boolean,
+  ): Promise<T> {
+    const startedAt = performance.now();
+    try {
+      const value = await work();
+      const result = isMissing?.(value) === true ? 'not-found' : 'ok';
+      widecolumnMetrics.measured(this.name, op, result, (performance.now() - startedAt) / 1000);
+      return value;
+    } catch (e) {
+      widecolumnMetrics.measured(this.name, op, 'error', (performance.now() - startedAt) / 1000);
+      throw e;
+    }
   }
 
   /** A row filtered by `columns` and decoded; `undefined` when no cell is left. */

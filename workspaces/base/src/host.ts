@@ -1,4 +1,5 @@
 import { Injectable, OnBootstrap, OnShutdown, packageGuard } from '@leyyo/core';
+import { widecolumnMetrics } from './metrics.ts';
 import { widecolumns, type WidecolumnPoolImpl } from './pool.ts';
 
 // The pool with the methods the package uses itself.
@@ -10,7 +11,7 @@ const checked = new Set<string>();
 /**
  * Puts the wide-column connections into the lifecycle: they open at bootstrap and close at shutdown.
  * When the application has imported `@leyyo/app-infra`, every connection gets a non-critical
- * health check, `widecolumn-<name>`. Joins the application when the package is imported; never
+ * health check, `widecolumn-<name>`, and `widecolumnMetrics` measures the operations. Joins the application when the package is imported; never
  * call it yourself.
  */
 @Injectable()
@@ -23,7 +24,7 @@ export class WidecolumnHost {
   async connect(): Promise<void> {
     databasePool.verify();
     await Promise.all(databasePool.list().map((d) => d.connect()));
-    await this._registerChecks();
+    await this._attachInfra();
   }
 
   /** Closes every connection; one that fails to close does not keep the others open. */
@@ -33,14 +34,16 @@ export class WidecolumnHost {
   }
 
   /**
-   * A check per connection, when the application has imported `@leyyo/app-infra`; it is never
-   * loaded from here, so an application without it gets no infra endpoints.
+   * A check per connection and the metrics of `widecolumnMetrics`, when the application has
+   * imported `@leyyo/app-infra`; it is never loaded from here, so an application without it gets
+   * no infra endpoints.
    */
-  private async _registerChecks(): Promise<void> {
+  private async _attachInfra(): Promise<void> {
     if (!packageGuard.has('@leyyo/app-infra')) {
       return;
     }
     const infra = await import('@leyyo/app-infra');
+    widecolumnMetrics.attach(infra.metrics);
     for (const connection of databasePool.list()) {
       const name = `widecolumn-${connection.name}`;
       if (!checked.has(name)) {

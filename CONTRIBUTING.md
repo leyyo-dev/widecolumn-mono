@@ -39,7 +39,10 @@ standard TC39 decorators, `@leyyo/core` imported first.
   refuses `scan`.
 - When the application has imported `@leyyo/app-infra`, `WidecolumnHost` registers a non-critical
   health check per connection (`widecolumn-<name>`, running `ping()`); the package never loads it
-  itself. `@leyyo/app-infra` is an optional peer dependency of the base.
+  itself. `@leyyo/app-infra` is an optional peer dependency of the base. The host also attaches
+  `widecolumnMetrics` (`widecolumn_operations_total{connection, op, result}`,
+  `widecolumn_operation_duration_seconds{connection, op}`), measured in the base for every driver;
+  labels never hold a table, a key or a value (`inf.4.3`).
 - Every package registers itself with `packageGuard` in `src/guard.ts`, the first import of its
   `index.ts`.
 - Error texts live in `src/assets/i18n/en.json` (the leyyo `txt` rule); a test checks them.

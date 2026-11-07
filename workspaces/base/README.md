@@ -68,6 +68,22 @@ Errors: `WidecolumnUnavailableError` and `WidecolumnAuthenticationError` (503),
 `WidecolumnQuotaError` (429), `WidecolumnQueryError` and `WidecolumnDatabaseError` for anything
 else. The original error is the cause.
 
+## Health and metrics
+
+When the application has imported `@leyyo/app-infra`, `WidecolumnHost` gives every connection a
+non-critical health check, `widecolumn-<name>` (`ping()`), and `widecolumnMetrics` measures the
+operations on the metrics endpoint:
+
+| Metric                                  | Labels                       |
+| --------------------------------------- | ---------------------------- |
+| `widecolumn_operations_total`           | `connection`, `op`, `result` |
+| `widecolumn_operation_duration_seconds` | `connection`, `op`           |
+
+`op` is `connect`, `create-table`, `drop-table`, `find`, `put`, `delete`, `scan` or `ping` (the
+health check); `result` is `ok`, `not-found` (a `find` without a row) or `error`. They are measured
+in the base, so every driver has them. The labels never hold a table, a key or a value. Without
+`@leyyo/app-infra` nothing is measured.
+
 ## Testing without a server
 
 The memory database of the base (the leyyo rule `prv.6.8`) keeps tables in memory, sorts rows by
