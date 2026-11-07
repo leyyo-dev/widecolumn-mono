@@ -1,0 +1,71 @@
+{
+  "name": "@leyyo/widecolumn-azure",
+  "version": "4.1.0",
+  "description": "The Azure Table Storage driver of the Leyyo wide-column base, on @azure/data-tables; also Azure Cosmos DB for Table",
+  "keywords": [
+    "leyyo",
+    "widecolumn",
+    "database",
+    "azure",
+    "table-storage",
+    "cosmos-db",
+    "typescript",
+    "x-be-component",
+    "x-mr-child"
+  ],
+  "homepage": "https://github.com/leyyonet/widecolumn-mono#readme",
+  "bugs": {
+    "url": "https://github.com/leyyonet/widecolumn-mono/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/leyyonet/widecolumn-mono.git",
+    "directory": "workspaces/azure"
+  },
+  "license": "ISC",
+  "author": {
+    "name": "Mustafa Yelmer"
+  },
+  "type": "module",
+  "exports": {
+    ".": {
+      "@leyyo/widecolumn-mono": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "build": "rimraf dist && tsc -p tsconfig.build.json && node -e \"const fs=require('node:fs');fs.existsSync('src/assets')&&fs.cpSync('src/assets','dist/assets',{recursive:true})\" && leyyo-build manifest",
+    "test": "vitest run",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --check .",
+    "format:fix": "prettier --write .",
+    "test:fix": "vitest run --update",
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
+    "check": "npm run x:type && npm run lint && npm run format && npm run test",
+    "fix": "npm run format:fix && npm run lint:fix",
+    "clean": "rimraf dist",
+    "clean:all": "rimraf dist",
+    "x:type": "tsc --noEmit"
+  },
+  "peerDependencies": {
+    "@leyyo/core": "^4.1.64",
+    "@leyyo/widecolumn": "^4.1.0"
+  },
+  "devDependencies": {
+    "@leyyo/core": "^4.1.64",
+    "@leyyo/widecolumn": "*"
+  },
+  "dependencies": {
+    "@azure/core-auth": "^1.11.0",
+    "@azure/data-tables": "^13.3.2"
+  }
+}

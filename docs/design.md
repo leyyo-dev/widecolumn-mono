@@ -1,0 +1,196 @@
+# leyyo/widecolumn-mono design
+
+Status: agreed and written, 2026-11-07. The decisions are in section 11.
+
+## 1. Goal and scope
+
+Named connections to wide-column databases, set up the same way for every database and handed to
+the application through DI. It is the sibling of leyyo/sql-mono and leyyo/columnar-mono and
+follows their shape:
+
+- one setup chain per database, with the same Leyyo options for all of them,
+- named connections, opened at bootstrap and closed at shutdown,
+- one row model for every database: tables of rows sorted by key, each row with cells in column
+  families; `find`, `put`, `delete`, `scan`, `createTable`, `dropTable`,
+- the driver's own client (`native`) for everything else, and CQL through `execute` on Cassandra,
+- one set of error classes, mapped from every driver's errors,
+- a memory database (`prv.6.8`) and the shared driver tests.
+
+Out of scope, for good or for now:
+
+- **Environment variables.** The application reads its config and passes the values.
+- **Mappers and schemas of values.** A cell holds a text or bytes; the application encodes
+  numbers, JSON and the like.
+- **Versions, TTL, counters, conditional writes, streams** (see `todo.md`).
+
+Document stores (DynamoDB, Firestore, ...) are in leyyo/document-mono, analytical databases in
+leyyo/columnar-mono.
+
+## 2. Not providers
+
+Databases are not providers (`prv.6.1`):
+
+| sql-mono      | widecolumn-mono      | Role                                                        |
+| ------------- | -------------------- | ----------------------------------------------------------- |
+| `SqlDatabase` | `WidecolumnDatabase` | abstract base of a connection; drivers extend it            |
+| `SqlSetup`    | `WidecolumnSetup`    | the setup chain, ending with `.attach()`                    |
+| `sqls`        | `widecolumns`        | the pool of attached connections, by name (`prv.6.4`)       |
+| `SqlHost`     | `WidecolumnHost`     | joins the lifecycle: opens at bootstrap, closes at shutdown |
+| `@InjectSql`  | `@InjectWidecolumn`  | lazy accessor over the pool                                 |
+
+## 3. Packages
+
+| Folder                 | Package                       | Library                                   | Runs          |
+| ---------------------- | ----------------------------- | ----------------------------------------- | ------------- |
+| `workspaces/base`      | `@leyyo/widecolumn`           | none; the memory database                 | in process    |
+| `workspaces/cassandra` | `@leyyo/widecolumn-cassandra` | `cassandra-driver`                        | cluster, CQL  |
+| `workspaces/bigtable`  | `@leyyo/widecolumn-bigtable`  | `@google-cloud/bigtable`                  | cloud, gRPC   |
+| `workspaces/hbase`     | `@leyyo/widecolumn-hbase`     | none: the REST server through @leyyo/http | cluster, HTTP |
+| `workspaces/azure`     | `@leyyo/widecolumn-azure`     | `@azure/data-tables`                      | cloud, HTTP   |
+
+- All `x-be-component`, `x-mr-child`. No `widecolumn-types` and no `widecolumn-contracts`.
+- `@leyyo/core` and `@leyyo/widecolumn` are peer dependencies of every driver.
+- A driver is the only package that installs its library, and re-exports it (`prv.3.2`).
+- `@leyyo/widecolumn-cassandra` covers every database of the Cassandra protocol: ScyllaDB, Amazon
+  Keyspaces, Azure Cosmos DB for Apache Cassandra, DataStax Astra. `@leyyo/widecolumn-azure`
+  covers Azure Cosmos DB for Table too.
+
+## 4. Setup
+
+```ts
+CassandraDatabase.create('profiles')
+  .widecolumn({ timeoutMs: 5_000 })
+  .cassandra({ contactPoints, localDataCenter: 'dc1', keyspace: 'app', credentials })
+  .attach();
+
+BigtableDatabase.create('events').bigtable({ projectId, instanceId }).attach();
+HbaseDatabase.create('logs').hbase({ url: 'http://hbase-rest:8080' }).attach();
+AzureTableDatabase.create('carts').azure({ connectionString }).attach();
+```
+
+- `create(name?)`: kebab-case, unique among all wide-column connections; `default` without one.
+- The driver method takes where the database is and how to log in, the library's own options
+  passed through. It is required, `.widecolumn(...)` is optional.
+- `.attach()`: checks the options, creates the connection, adds it to the pool and returns it.
+  Nothing connects before `WidecolumnHost` opens it at bootstrap.
+
+## 5. Common options
+
+```ts
+interface WidecolumnOptions {
+  timeoutMs?: number; // per operation: Cassandra readTimeout, Bigtable gax timeout, HTTP timeout, Azure abort signal
+}
+```
+
+## 6. DI and the pool
+
+```ts
+widecolumns.get('profiles');
+widecolumns.get(CassandraDatabase, 'profiles'); // typed `native` and `execute`
+
+@Injectable()
+class ProfileService {
+  @InjectWidecolumn('profiles') accessor db!: WidecolumnDatabase;
+}
+```
+
+`WidecolumnHost` opens every connection at bootstrap (one that fails stops the start) and closes
+them at shutdown. With `@leyyo/app-infra` loaded, every connection gets a non-critical health
+check, `widecolumn-<name>`, which runs `ping()`.
+
+## 7. The row model
+
+```ts
+await db.createTable('users', ['profile', 'stats']);
+await db.put('users', 'user-1', { profile: { name: 'Ada' }, stats: { visits: '3' } });
+await db.find('users', 'user-1'); // { key, cells: { profile: { name: 'Ada' }, stats: { visits: '3' } } }
+await db.find('users', 'user-1', { columns: ['profile:name'], as: 'bytes' });
+await db.delete('users', 'user-1', ['stats']); // the family; ['profile:name'] a column; none: the row
+await db.scan('users', { prefix: 'user-', limit: 50, columns: ['profile'] });
+await db.scan('users', { start: 'user-1', end: 'user-5' }); // start inclusive, end exclusive
+```
+
+- A value is a text (UTF-8) or bytes; reads give text, or bytes with `as: 'bytes'`.
+- A column is `family` or `family:qualifier`; a family name has no `:`.
+- `put` adds cells and overwrites only its own; one `put` is one atomic write of the row where
+  the database writes a row so (all four do, Azure up to 100 cells).
+- Reads give the latest value of a cell; families keep one version.
+- `scan` reads rows in the order of the UTF-8 bytes of their keys, at most `limit` (100 by
+  default); rows without cells of the columns asked for are left out.
+- The base checks the arguments (`DeveloperError`s with `leyyo.widecolumn.*` keys), encodes and
+  decodes the values, and filters the cells again after the driver.
+
+How each database holds the model:
+
+| Database  | Row                                   | Cell                                     | `scan`  |
+| --------- | ------------------------------------- | ---------------------------------------- | ------- |
+| memory    | a map entry                           | a map entry                              | yes     |
+| Cassandra | a partition of a table of fixed shape | a clustering row `(family, qualifier)`   | refused |
+| Bigtable  | a row                                 | a cell, one version per family's GC rule | yes     |
+| HBase     | a row                                 | a cell, one version per family's schema  | yes     |
+| Azure     | a partition (`PartitionKey`)          | an entity, `RowKey` `family:qualifier`   | yes     |
+
+## 8. Errors
+
+One class per kind (`err.1.2`), in `@leyyo/widecolumn`; no class carries a code (`err.1.1`).
+
+| Class                           | Extends                   | When                                                          |
+| ------------------------------- | ------------------------- | ------------------------------------------------------------- |
+| `WidecolumnUnavailableError`    | `ServiceUnavailableError` | the server cannot be reached, the connection broke, a timeout |
+| `WidecolumnAuthenticationError` | `ServiceUnavailableError` | the credentials were refused or have no right                 |
+| `WidecolumnQuotaError`          | `TooManyRequestsError`    | a rate limit, a quota, throttling                             |
+| `WidecolumnQueryError`          | `BaseError`               | an unknown table or family, a wrong key, value or CQL         |
+| `WidecolumnDatabaseError`       | `BaseError`               | any other failure of the database or its library              |
+
+Params: `database` (the connection name) and `op` (`find`, `put`, `delete`, `scan`,
+`createTable`, `dropTable`, `ping`, `connect`, `close`, `execute`). Never the values of the cells.
+
+## 9. Tests
+
+- `@leyyo/widecolumn/testing` ships the shared suite (`widecolumnSuite`) and the memory database
+  (`MemoryWidecolumnDatabase`); the suite runs against the memory database always.
+- HBase runs it always against a fake REST server in memory, and against a server with
+  `HBASE_URL`.
+- Cassandra (`CASSANDRA_URL`), the Bigtable emulator (`BIGTABLE_EMULATOR_URL`), Bigtable
+  (`BIGTABLE_PROJECT`, `BIGTABLE_INSTANCE`) and Azure (`AZURE_TABLES_URL`) run it when set.
+- The suite takes `gaps`, tests a target skips with a reason: Cassandra and Azure do not check
+  families, the Bigtable emulator answers an unknown family with `INTERNAL`.
+- First run, 2026-11-07: memory, the Bigtable emulator, Azurite and ScyllaDB 6.2 (for
+  `-cassandra`; Cassandra 5 did not fit the memory of the local Docker) pass; HBase on its fake
+  REST server.
+
+## 10. Phases
+
+One phase: the base with the memory database and the four drivers together, so the base is shaped
+by databases that differ (`prv.4.1`): a query language with no key order (Cassandra), gRPC
+(Bigtable), REST (HBase) and an entity store (Azure).
+
+## 11. Decisions
+
+Taken on 2026-11-07:
+
+1. **The row model, with `native`.** The common API is the model Bigtable, HBase and Azure Tables
+   share (rows by key, cells by family and qualifier), not CQL; Cassandra holds it in tables of a
+   fixed shape and keeps CQL in its own `execute`.
+2. **Drivers.** Cassandra, Bigtable, HBase and Azure Table Storage; Alibaba Tablestore later.
+3. **HBase over REST.** Node.js has no maintained Thrift or native HBase client, so the driver
+   calls the REST server through `@leyyo/http` (`prv.6.2`), a third party of `HttpClient`: no
+   correlation id, credentials only from `tokenProvider` or `basicAuth`.
+4. **No scan on Cassandra.** Its partitioner orders rows by a hash of the key; `hasScan` is
+   `false` and the base refuses `scan` (`leyyo.widecolumn.no-scan`), as columnar-mono refuses
+   `insert` with `hasInsert`.
+5. **Cassandra's table shape.** `(key text, family text, qualifier text, value blob, PRIMARY KEY
+((key), family, qualifier))`: a row is a partition, so a `put` (an unlogged batch of one
+   partition) is atomic and isolated. The keyspace is required and never created by the driver.
+6. **Azure's entities.** One entity per cell: `PartitionKey` the row key, `RowKey`
+   `family:qualifier`, the bytes in `value` (64 KiB at most). `/ \ # ?`, the control characters
+   and `%` are escaped as `%XX` in keys, which the service does not take.
+7. **One version per cell.** `createTable` sets one version per family on Bigtable and HBase;
+   reads take the latest cell everywhere.
+8. **Families checked where the database knows them.** Bigtable, HBase and the memory database
+   refuse an unknown family with `WidecolumnQueryError`; Cassandra and Azure keep any family.
+9. **Memory implementation in the base** (`prv.6.8`): `MemoryWidecolumnDatabase` in
+   `@leyyo/widecolumn/testing`; there is no embedded wide-column engine to stand in for it.
+10. **Names.** The Azure driver is `@leyyo/widecolumn-azure`, its class `AzureTableDatabase`
+    (the cloud's name, `prv.2.9`); Bigtable keeps its product name, `@leyyo/widecolumn-bigtable`,
+    as in `workspaces.md`.

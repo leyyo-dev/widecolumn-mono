@@ -1,0 +1,590 @@
+import { BaseError, DeveloperError } from '@leyyo/core';
+import {
+  WidecolumnAuthenticationError,
+  WidecolumnDatabaseError,
+  WidecolumnQueryError,
+  WidecolumnQuotaError,
+  WidecolumnUnavailableError,
+  type WidecolumnErrorClass,
+} from './errors.ts';
+
+/** A value written to a cell: a text (stored as UTF-8) or bytes. */
+export type WidecolumnValue = string | Uint8Array;
+
+/** The cells of one row to write: family, qualifier, value (`{ profile: { name: 'Ada' } }`). */
+export type WidecolumnCells = Readonly<Record<string, Readonly<Record<string, WidecolumnValue>>>>;
+
+/** A row that was read: its key and its cells by family and qualifier. */
+export interface WidecolumnRow<V extends WidecolumnValue = string> {
+  /** The row key. */
+  readonly key: string;
+  /** The cells by family and qualifier; only the families that have a cell are present. */
+  readonly cells: Record<string, Record<string, V>>;
+}
+
+/** How the values of the cells come back: decoded as UTF-8 text (the default) or as bytes. */
+export type WidecolumnDecode = 'text' | 'bytes';
+
+/** The options of `find`. */
+export interface WidecolumnReadOptions {
+  /**
+   * The cells to read, each a family (`profile`) or a column (`profile:name`); every cell when
+   * missing.
+   */
+  readonly columns?: readonly string[];
+  /** How the values come back; `text` by default. */
+  readonly as?: WidecolumnDecode;
+}
+
+/** The options of `scan`: the rows of a prefix or of a range of keys, in key order. */
+export interface WidecolumnScanOptions extends WidecolumnReadOptions {
+  /** The rows whose key starts with it; not together with `start` or `end`. */
+  readonly prefix?: string;
+  /** The first key, inclusive; from the first row when missing. */
+  readonly start?: string;
+  /** The last key, exclusive; to the last row when missing. */
+  readonly end?: string;
+  /** How many rows at most; 100 by default. */
+  readonly limit?: number;
+}
+
+/** A family, or one column of it, that a read or a delete is limited to. */
+export interface WidecolumnColumn {
+  /** The column family. */
+  readonly family: string;
+  /** The qualifier; the whole family when missing. */
+  readonly qualifier?: string;
+}
+
+/** The range of a scan as a driver gets it: checked, with the defaults filled in. */
+export interface WidecolumnRange {
+  /** The prefix of the keys, when the scan has one; then `start` and `end` are missing. */
+  readonly prefix?: string;
+  /** The first key, inclusive. */
+  readonly start?: string;
+  /** The last key, exclusive. */
+  readonly end?: string;
+  /** How many rows at most. */
+  readonly limit: number;
+  /** The cells to read; every cell when empty. */
+  readonly columns: readonly WidecolumnColumn[];
+}
+
+/** A row as drivers give it: the values as bytes. */
+export type WidecolumnRawRow = WidecolumnRow<Uint8Array>;
+
+/** The cells of one row as drivers get them: the values as bytes. */
+export type WidecolumnRawCells = ReadonlyMap<string, ReadonlyMap<string, Uint8Array>>;
+
+/** The rows of a scan when no limit is given. */
+const DEFAULT_LIMIT = 100;
+
+const NAME = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
+
+/** The error classes of the package; an error of them is never mapped again. */
+const OWN_ERRORS: readonly WidecolumnErrorClass[] = [
+  WidecolumnUnavailableError,
+  WidecolumnAuthenticationError,
+  WidecolumnQuotaError,
+  WidecolumnQueryError,
+  WidecolumnDatabaseError,
+];
+
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+
+/**
+ * A named connection to a wide-column database: tables of rows sorted by key, each row with cells
+ * in column families. Drivers extend it; the lifecycle opens it at bootstrap and closes it at
+ * shutdown.
+ */
+export abstract class WidecolumnDatabase<N = unknown> {
+  /** The name of the connection, unique among the wide-column connections of the process. */
+  readonly name: string;
+  /** The driver, e.g. `cassandra`. */
+  readonly tech: string;
+  private _native: N | undefined;
+
+  /**
+   * Takes the driver and the name.
+   * @throws {DeveloperError} `leyyo.widecolumn.invalid-name`.
+   */
+  protected constructor(tech: string, name: string | undefined) {
+    const given = name ?? 'default';
+    if (!NAME.test(given)) {
+      throw new DeveloperError(
+        'leyyo.widecolumn.invalid-name',
+        'A wide-column connection name is kebab-case',
+        { name: given },
+      );
+    }
+    this.tech = tech;
+    this.name = given;
+  }
+
+  /**
+   * Whether `scan` reads rows in key order; a driver whose database spreads rows by a hash of
+   * the key (Cassandra) sets `false`, and the base refuses `scan`.
+   */
+  readonly hasScan: boolean = true;
+
+  /**
+   * The client of the driver's library, for what Leyyo does not offer.
+   * @throws {DeveloperError} `leyyo.widecolumn.not-connected` before `connect`.
+   */
+  get native(): N {
+    if (this._native === undefined) {
+      throw new DeveloperError(
+        'leyyo.widecolumn.not-connected',
+        'The native client exists once the connection is open',
+        { database: this.name },
+      );
+    }
+    return this._native;
+  }
+
+  /** Whether the connection is open. */
+  get isConnected(): boolean {
+    return this._native !== undefined;
+  }
+
+  /**
+   * Opens the connection; the lifecycle calls it at bootstrap. Does nothing when it is open.
+   * @throws {WidecolumnUnavailableError} and the other error classes, mapped from the library's error.
+   */
+  async connect(): Promise<void> {
+    if (this._native !== undefined) {
+      return;
+    }
+    try {
+      this._native = await this.open();
+    } catch (e) {
+      throw this.mapError(e, 'connect');
+    }
+  }
+
+  /**
+   * Closes the connection; the lifecycle calls it at shutdown. Does nothing when it is closed.
+   * @throws {WidecolumnDatabaseError} and the other error classes, mapped from the library's error.
+   */
+  async close(): Promise<void> {
+    const native = this._native;
+    if (native === undefined) {
+      return;
+    }
+    this._native = undefined;
+    try {
+      await this.shut(native);
+    } catch (e) {
+      throw this.mapError(e, 'close');
+    }
+  }
+
+  /**
+   * Creates a table with its column families; a table that exists stays as it is.
+   * @throws {DeveloperError} `leyyo.widecolumn.invalid-table`, `leyyo.widecolumn.invalid-family`.
+   * @throws {WidecolumnUnavailableError} when the connection is not open, and the other error
+   * classes, mapped from the library's error.
+   */
+  async createTable(table: string, families: readonly string[]): Promise<void> {
+    this._checkTable(table);
+    if (families.length === 0) {
+      throw new DeveloperError(
+        'leyyo.widecolumn.invalid-family',
+        'A wide-column table needs at least one column family',
+        { database: this.name, table },
+      );
+    }
+    for (const family of families) {
+      this._checkFamily(family);
+    }
+    const native = this.getOpenNative('createTable');
+    try {
+      await this.makeTable(native, table, [...new Set(families)]);
+    } catch (e) {
+      throw this.mapError(e, 'createTable');
+    }
+  }
+
+  /**
+   * Drops a table with all its rows; nothing for a table that does not exist.
+   * @throws {WidecolumnUnavailableError} when the connection is not open, and the other error
+   * classes, mapped from the library's error.
+   */
+  async dropTable(table: string): Promise<void> {
+    this._checkTable(table);
+    const native = this.getOpenNative('dropTable');
+    try {
+      await this.removeTable(native, table);
+    } catch (e) {
+      throw this.mapError(e, 'dropTable');
+    }
+  }
+
+  /** The row of a key with its values as text, or `undefined` when it has no cells. */
+  find(
+    table: string,
+    key: string,
+    options?: WidecolumnReadOptions & { readonly as?: 'text' },
+  ): Promise<WidecolumnRow | undefined>;
+  /** The row of a key with its values as bytes, or `undefined` when it has no cells. */
+  find(
+    table: string,
+    key: string,
+    options: WidecolumnReadOptions & { readonly as: 'bytes' },
+  ): Promise<WidecolumnRow<Uint8Array> | undefined>;
+  /**
+   * The row of a key, or `undefined` when it has no cells (of the columns asked for).
+   * @throws {DeveloperError} `leyyo.widecolumn.invalid-table`, `leyyo.widecolumn.invalid-key`,
+   * `leyyo.widecolumn.invalid-column`.
+   * @throws {WidecolumnUnavailableError} when the connection is not open, and the other error
+   * classes, mapped from the library's error.
+   */
+  async find(
+    table: string,
+    key: string,
+    options: WidecolumnReadOptions = {},
+  ): Promise<WidecolumnRow<WidecolumnValue> | undefined> {
+    this._checkTable(table);
+    this._checkKey(key);
+    const columns = this._columnsOf(options.columns);
+    const native = this.getOpenNative('find');
+    let row: WidecolumnRawRow | undefined;
+    try {
+      row = await this.readRow(native, table, key, columns);
+    } catch (e) {
+      throw this.mapError(e, 'find');
+    }
+    return row === undefined ? undefined : this._finish(row, columns, options.as);
+  }
+
+  /**
+   * Writes cells into a row, creating it when it is missing; other cells of the row stay. The
+   * cells of one call are written together, atomically where the database writes a row so.
+   * Nothing for no cells.
+   * @throws {DeveloperError} `leyyo.widecolumn.invalid-table`, `leyyo.widecolumn.invalid-key`,
+   * `leyyo.widecolumn.invalid-family`, `leyyo.widecolumn.invalid-qualifier`.
+   * @throws {WidecolumnUnavailableError} when the connection is not open, and the other error
+   * classes, mapped from the library's error.
+   */
+  async put(table: string, key: string, cells: WidecolumnCells): Promise<void> {
+    this._checkTable(table);
+    this._checkKey(key);
+    const raw = new Map<string, Map<string, Uint8Array>>();
+    for (const [family, qualifiers] of Object.entries(cells)) {
+      this._checkFamily(family);
+      const values = new Map<string, Uint8Array>();
+      for (const [qualifier, value] of Object.entries(qualifiers)) {
+        this._checkQualifier(qualifier);
+        values.set(qualifier, typeof value === 'string' ? encoder.encode(value) : value);
+      }
+      if (values.size > 0) {
+        raw.set(family, values);
+      }
+    }
+    const native = this.getOpenNative('put');
+    if (raw.size === 0) {
+      return;
+    }
+    try {
+      await this.writeRow(native, table, key, raw);
+    } catch (e) {
+      throw this.mapError(e, 'put');
+    }
+  }
+
+  /**
+   * Deletes a row, or only the families and columns given (`['profile', 'stats:visits']`).
+   * Nothing for a row or a cell that does not exist.
+   * @throws {DeveloperError} `leyyo.widecolumn.invalid-table`, `leyyo.widecolumn.invalid-key`,
+   * `leyyo.widecolumn.invalid-column`.
+   * @throws {WidecolumnUnavailableError} when the connection is not open, and the other error
+   * classes, mapped from the library's error.
+   */
+  async delete(table: string, key: string, columns?: readonly string[]): Promise<void> {
+    this._checkTable(table);
+    this._checkKey(key);
+    const parsed = this._columnsOf(columns);
+    const native = this.getOpenNative('delete');
+    if (columns !== undefined && parsed.length === 0) {
+      return;
+    }
+    try {
+      await this.removeRow(native, table, key, parsed);
+    } catch (e) {
+      throw this.mapError(e, 'delete');
+    }
+  }
+
+  /** The rows of a prefix or a range in key order, their values as text. */
+  scan(
+    table: string,
+    options?: WidecolumnScanOptions & { readonly as?: 'text' },
+  ): Promise<WidecolumnRow[]>;
+  /** The rows of a prefix or a range in key order, their values as bytes. */
+  scan(
+    table: string,
+    options: WidecolumnScanOptions & { readonly as: 'bytes' },
+  ): Promise<WidecolumnRow<Uint8Array>[]>;
+  /**
+   * The rows of a prefix or a range of keys in key order, at most `limit`; a row without cells
+   * of the columns asked for is left out.
+   * @throws {DeveloperError} `leyyo.widecolumn.no-scan` when the database has no key order,
+   * `leyyo.widecolumn.invalid-table`, `leyyo.widecolumn.invalid-range`,
+   * `leyyo.widecolumn.invalid-limit`, `leyyo.widecolumn.invalid-column`.
+   * @throws {WidecolumnUnavailableError} when the connection is not open, and the other error
+   * classes, mapped from the library's error.
+   */
+  async scan(
+    table: string,
+    options: WidecolumnScanOptions = {},
+  ): Promise<WidecolumnRow<WidecolumnValue>[]> {
+    if (!this.hasScan) {
+      throw new DeveloperError(
+        'leyyo.widecolumn.no-scan',
+        'This wide-column database keeps no key order; read rows by key or through native',
+        { database: this.name, tech: this.tech },
+      );
+    }
+    this._checkTable(table);
+    const range = this._rangeOf(options);
+    const native = this.getOpenNative('scan');
+    let rows: WidecolumnRawRow[];
+    try {
+      rows = await this.scanRows(native, table, range);
+    } catch (e) {
+      throw this.mapError(e, 'scan');
+    }
+    const result: WidecolumnRow<WidecolumnValue>[] = [];
+    for (const row of rows) {
+      const finished = this._finish(row, range.columns, options.as);
+      if (finished !== undefined && result.length < range.limit) {
+        result.push(finished);
+      }
+    }
+    return result;
+  }
+
+  /**
+   * The health check of the database: a cheap call that reaches the server.
+   * @throws {WidecolumnUnavailableError} when the connection is not open, and the other error
+   * classes, mapped from the library's error.
+   */
+  async ping(): Promise<void> {
+    const native = this.getOpenNative('ping');
+    try {
+      await this.check(native);
+    } catch (e) {
+      throw this.mapError(e, 'ping');
+    }
+  }
+
+  /**
+   * Turns an error of the library into an error class of the package, the original as its cause;
+   * for errors of the native client. An error of the package and an error of the platform that the
+   * driver does not map (a `DeveloperError`) come back as they are; the driver maps those of the
+   * platform's own clients (the HTTP errors of `@leyyo/http`).
+   */
+  mapError(e: unknown, op = 'native'): BaseError {
+    if (OWN_ERRORS.some((c) => e instanceof c)) {
+      return e as BaseError;
+    }
+    const cls = this.errorClassOf(e);
+    if (cls !== undefined) {
+      return cls.from(e, { database: this.name, op });
+    }
+    return e instanceof BaseError
+      ? e
+      : WidecolumnDatabaseError.from(e, { database: this.name, op });
+  }
+
+  /** Creates the client of the library and checks that the database answers. */
+  protected abstract open(): Promise<N>;
+  /** Closes the client of the library. */
+  protected abstract shut(native: N): Promise<void>;
+  /** A cheap call that reaches the server, for `ping`. */
+  protected abstract check(native: N): Promise<void>;
+  /** Creates a table with its families when it is missing. */
+  protected abstract makeTable(
+    native: N,
+    table: string,
+    families: readonly string[],
+  ): Promise<void>;
+  /** Drops a table when it exists. */
+  protected abstract removeTable(native: N, table: string): Promise<void>;
+  /**
+   * Reads the latest value of the cells of a row, limited to `columns` when it is not empty;
+   * `undefined` when the row has none. The base filters the cells by `columns` again.
+   */
+  protected abstract readRow(
+    native: N,
+    table: string,
+    key: string,
+    columns: readonly WidecolumnColumn[],
+  ): Promise<WidecolumnRawRow | undefined>;
+  /** Writes the cells of a row together; never called with no cells. */
+  protected abstract writeRow(
+    native: N,
+    table: string,
+    key: string,
+    cells: WidecolumnRawCells,
+  ): Promise<void>;
+  /** Deletes a row, or the given families and columns of it when `columns` is not empty. */
+  protected abstract removeRow(
+    native: N,
+    table: string,
+    key: string,
+    columns: readonly WidecolumnColumn[],
+  ): Promise<void>;
+  /**
+   * Reads the rows of a range in key order, at most `range.limit` of those with cells of
+   * `range.columns`; never called when `hasScan` is `false`. The base filters the cells again.
+   */
+  protected abstract scanRows(
+    native: N,
+    table: string,
+    range: WidecolumnRange,
+  ): Promise<WidecolumnRawRow[]>;
+  /** The error class of a library error; `undefined` for `WidecolumnDatabaseError`. */
+  protected abstract errorClassOf(e: unknown): WidecolumnErrorClass | undefined;
+
+  /** Whether a family and qualifier are among `columns`; every cell matches no columns. */
+  protected matches(
+    columns: readonly WidecolumnColumn[],
+    family: string,
+    qualifier: string,
+  ): boolean {
+    return (
+      columns.length === 0 ||
+      columns.some(
+        (c) => c.family === family && (c.qualifier === undefined || c.qualifier === qualifier),
+      )
+    );
+  }
+
+  /**
+   * The native client of an open connection, for the driver's own methods.
+   * @throws {WidecolumnUnavailableError} when it is not open.
+   */
+  protected getOpenNative(op: string): N {
+    if (this._native === undefined) {
+      throw new WidecolumnUnavailableError({ database: this.name, op });
+    }
+    return this._native;
+  }
+
+  /** A row filtered by `columns` and decoded; `undefined` when no cell is left. */
+  private _finish(
+    row: WidecolumnRawRow,
+    columns: readonly WidecolumnColumn[],
+    as: WidecolumnDecode = 'text',
+  ): WidecolumnRow<WidecolumnValue> | undefined {
+    const cells: Record<string, Record<string, WidecolumnValue>> = {};
+    let count = 0;
+    for (const [family, qualifiers] of Object.entries(row.cells)) {
+      for (const [qualifier, value] of Object.entries(qualifiers)) {
+        if (!this.matches(columns, family, qualifier)) {
+          continue;
+        }
+        cells[family] ??= {};
+        cells[family][qualifier] = as === 'bytes' ? value : decoder.decode(value);
+        count++;
+      }
+    }
+    return count === 0 ? undefined : { key: row.key, cells };
+  }
+
+  /**
+   * The columns of `find`, `delete` and `scan`: `family` or `family:qualifier`.
+   * @throws {DeveloperError} `leyyo.widecolumn.invalid-column`.
+   */
+  private _columnsOf(columns: readonly string[] | undefined): WidecolumnColumn[] {
+    return (columns ?? []).map((column) => {
+      const at = column.indexOf(':');
+      const family = at < 0 ? column : column.slice(0, at);
+      const qualifier = at < 0 ? undefined : column.slice(at + 1);
+      if (family === '' || qualifier === '') {
+        throw new DeveloperError(
+          'leyyo.widecolumn.invalid-column',
+          'A column is a family (`profile`) or a family and a qualifier (`profile:name`)',
+          { database: this.name, column },
+        );
+      }
+      return qualifier === undefined ? { family } : { family, qualifier };
+    });
+  }
+
+  /**
+   * The range of `scan`, with the default limit.
+   * @throws {DeveloperError} `leyyo.widecolumn.invalid-range`, `leyyo.widecolumn.invalid-limit`.
+   */
+  private _rangeOf(options: WidecolumnScanOptions): WidecolumnRange {
+    const { prefix, start, end, limit = DEFAULT_LIMIT } = options;
+    if (prefix !== undefined && (start !== undefined || end !== undefined)) {
+      throw new DeveloperError(
+        'leyyo.widecolumn.invalid-range',
+        'A scan takes a prefix or a range of keys, not both',
+        { database: this.name },
+      );
+    }
+    if (start !== undefined && end !== undefined && start >= end) {
+      throw new DeveloperError(
+        'leyyo.widecolumn.invalid-range',
+        'The start of a scan comes before its end',
+        { database: this.name, start, end },
+      );
+    }
+    if (!Number.isInteger(limit) || limit < 1) {
+      throw new DeveloperError(
+        'leyyo.widecolumn.invalid-limit',
+        'The limit of a scan is a positive integer',
+        { database: this.name, limit },
+      );
+    }
+    return {
+      ...(prefix === undefined || prefix === '' ? {} : { prefix }),
+      ...(start === undefined ? {} : { start }),
+      ...(end === undefined ? {} : { end }),
+      limit,
+      columns: this._columnsOf(options.columns),
+    };
+  }
+
+  /** @throws {DeveloperError} `leyyo.widecolumn.invalid-table` for an empty name. */
+  private _checkTable(table: string): void {
+    if (table === '') {
+      throw new DeveloperError('leyyo.widecolumn.invalid-table', 'A table needs a name', {
+        database: this.name,
+      });
+    }
+  }
+
+  /** @throws {DeveloperError} `leyyo.widecolumn.invalid-key` for an empty key. */
+  private _checkKey(key: string): void {
+    if (key === '') {
+      throw new DeveloperError('leyyo.widecolumn.invalid-key', 'A row key is not empty', {
+        database: this.name,
+      });
+    }
+  }
+
+  /** @throws {DeveloperError} `leyyo.widecolumn.invalid-family` for an empty name or one with `:`. */
+  private _checkFamily(family: string): void {
+    if (family === '' || family.includes(':')) {
+      throw new DeveloperError(
+        'leyyo.widecolumn.invalid-family',
+        'A column family has a name without `:`',
+        { database: this.name, family },
+      );
+    }
+  }
+
+  /** @throws {DeveloperError} `leyyo.widecolumn.invalid-qualifier` for an empty qualifier. */
+  private _checkQualifier(qualifier: string): void {
+    if (qualifier === '') {
+      throw new DeveloperError('leyyo.widecolumn.invalid-qualifier', 'A qualifier is not empty', {
+        database: this.name,
+      });
+    }
+  }
+}

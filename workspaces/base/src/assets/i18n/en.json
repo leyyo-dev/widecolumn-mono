@@ -1,0 +1,9 @@
+{
+  "leyyo.widecolumn.error": {
+    "WidecolumnUnavailableError": "Wide-column database {{database}} is unavailable ({{op}})",
+    "WidecolumnAuthenticationError": "Wide-column database {{database}} refused the credentials ({{op}})",
+    "WidecolumnQuotaError": "Wide-column database {{database}} refused the operation: a limit was reached ({{op}})",
+    "WidecolumnQueryError": "Wide-column database {{database}} could not run the operation ({{op}})",
+    "WidecolumnDatabaseError": "Wide-column database {{database}} failed ({{op}})"
+  }
+}

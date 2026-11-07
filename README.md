@@ -1,0 +1,58 @@
+<!-- prettier-ignore-start -->
+<!-- banner:start -->
+```text
+                 ░██       ░██                              ░██
+                           ░██                              ░██
+░██    ░██    ░██░██ ░████████ ░███████  ░███████  ░███████ ░██░██    ░██░█████████████ ░████████
+░██    ░██    ░██░██░██    ░██░██    ░██░██    ░██░██    ░██░██░██    ░██░██   ░██   ░██░██    ░██
+ ░██  ░████  ░██ ░██░██    ░██░█████████░██       ░██    ░██░██░██    ░██░██   ░██   ░██░██    ░██
+  ░██░██ ░██░██  ░██░██   ░███░██       ░██    ░██░██    ░██░██░██   ░███░██   ░██   ░██░██    ░██
+   ░███   ░███   ░██ ░█████░██ ░███████  ░███████  ░███████ ░██ ░█████░██░██   ░██   ░██░██    ░██
+
+░█████████████  ░███████ ░████████  ░███████
+░██   ░██   ░██░██    ░██░██    ░██░██    ░██
+░██   ░██   ░██░██    ░██░██    ░██░██    ░██
+░██   ░██   ░██░██    ░██░██    ░██░██    ░██
+░██   ░██   ░██ ░███████ ░██    ░██ ░███████
+```
+<!-- banner:end -->
+<!-- prettier-ignore-end -->
+
+🟩 leyyo
+🟩 monorepo
+
+🟦 typescript
+
+🟥 x-monorepo
+
+# @leyyo/widecolumn-mono
+
+Wide-column databases of the Leyyo platform for Node.js: the wide-column base and its drivers. A
+connection is named, set up the same way for every database, opens at bootstrap and closes at
+shutdown, and is injected into services. Every database is used through one row model: tables of
+rows sorted by key, each row with cells in column families (`find`, `put`, `delete`, `scan`);
+everything else goes through the library's own client (`native`). Errors of every library come
+out as the same error classes. All workspaces share one version.
+
+| Workspace | Folder                 | Package                       | What it is                                                           |
+| --------- | ---------------------- | ----------------------------- | -------------------------------------------------------------------- |
+| base      | `workspaces/base`      | `@leyyo/widecolumn`           | the base, the memory database and the shared driver tests            |
+| cassandra | `workspaces/cassandra` | `@leyyo/widecolumn-cassandra` | Cassandra, ScyllaDB, Keyspaces, Cosmos DB, Astra on cassandra-driver |
+| bigtable  | `workspaces/bigtable`  | `@leyyo/widecolumn-bigtable`  | Google Cloud Bigtable on @google-cloud/bigtable                      |
+| hbase     | `workspaces/hbase`     | `@leyyo/widecolumn-hbase`     | Apache HBase over its REST server through @leyyo/http                |
+| azure     | `workspaces/azure`     | `@leyyo/widecolumn-azure`     | Azure Table Storage and Cosmos DB for Table on @azure/data-tables    |
+
+The drivers are in `workspaces.md`, the design in `docs/design.md`, the later phases in
+`docs/todo.md`.
+
+## Commands
+
+| Command                    | What it does                                                           |
+| -------------------------- | ---------------------------------------------------------------------- |
+| `npm run check`            | typecheck, lint, format check, knip and the tests                      |
+| `npm run build`            | builds every workspace into its `dist/`                                |
+| `npm test`                 | runs the tests; a server's suite runs only when its address is set     |
+| `npm run test:dist`        | runs the tests against the built `dist/` output                        |
+| `npm run fix`              | formats and fixes lint problems                                        |
+| `leyyo commit "<message>"` | commits everything, raising the version of every workspace when needed |
+| `leyyo publish`            | pushes, tests, builds and publishes every workspace the registry lacks |

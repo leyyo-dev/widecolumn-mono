@@ -1,0 +1,279 @@
+import {
+  WidecolumnAuthenticationError,
+  WidecolumnDatabase,
+  WidecolumnQueryError,
+  WidecolumnQuotaError,
+  WidecolumnSetup,
+  WidecolumnUnavailableError,
+  type WidecolumnColumn,
+  type WidecolumnErrorClass,
+  type WidecolumnRange,
+  type WidecolumnRawCells,
+  type WidecolumnRawRow,
+  type WidecolumnSetupOptions,
+} from '@leyyo/widecolumn';
+import { Bigtable, type BigtableOptions, type Instance, type Row } from '@google-cloud/bigtable';
+
+/**
+ * The options of `.bigtable(...)`: the client options of `@google-cloud/bigtable` as they are
+ * (`projectId`, `credentials`, `keyFilename`, `appProfileId`, `apiEndpoint`, ...), and the
+ * instance. For the emulator, `apiEndpoint` is its `host:port`.
+ */
+export type BigtableDatabaseOptions = BigtableOptions & {
+  /** The Bigtable instance the tables live in. */
+  readonly instanceId: string;
+};
+
+/** Options a Bigtable setup collects, by setup method. */
+export interface BigtableSetupOptions extends WidecolumnSetupOptions {
+  readonly bigtable?: BigtableDatabaseOptions;
+}
+
+/** The setup of `BigtableDatabase`: `.widecolumn(...)`, `.bigtable(...)`, `.attach()`. */
+export class BigtableSetup extends WidecolumnSetup<BigtableDatabase, BigtableSetupOptions> {
+  /** The project, the instance and how to log in; required. */
+  bigtable(options: BigtableDatabaseOptions): this {
+    return this.set('bigtable', options);
+  }
+}
+
+/** A filter of `@google-cloud/bigtable`, in its object form. */
+type Filter = Record<string, unknown> | Filter[];
+
+/** The cells of a row as `@google-cloud/bigtable` gives them with `decode: false`. */
+type RowData = Record<string, Record<string, { value: Uint8Array | string }[]>>;
+
+/** The gRPC status codes of Google's APIs. */
+const CODES: Readonly<Record<number, WidecolumnErrorClass>> = {
+  1: WidecolumnUnavailableError, // cancelled
+  3: WidecolumnQueryError, // invalid argument: an unknown family, a value too large
+  4: WidecolumnUnavailableError, // deadline exceeded
+  5: WidecolumnQueryError, // not found: an unknown table
+  6: WidecolumnQueryError, // already exists
+  7: WidecolumnAuthenticationError, // permission denied
+  8: WidecolumnQuotaError, // resource exhausted
+  9: WidecolumnQueryError, // failed precondition
+  10: WidecolumnUnavailableError, // aborted
+  11: WidecolumnQueryError, // out of range
+  14: WidecolumnUnavailableError, // unavailable
+  16: WidecolumnAuthenticationError, // unauthenticated
+};
+
+/** The characters RE2 reads as syntax. */
+const RE2_SYNTAX = /[\\^$.|?*+()[\]{}]/g;
+
+/**
+ * Google Cloud Bigtable on `@google-cloud/bigtable`:
+ * `BigtableDatabase.create('profiles').bigtable({ projectId, instanceId }).attach()`. `native` is
+ * the instance. Families keep one version of a cell (the garbage collection rule of
+ * `createTable`), and reads take the latest one. A `put` is one atomic mutation of the row.
+ */
+export class BigtableDatabase extends WidecolumnDatabase<Instance> {
+  private readonly _options: BigtableDatabaseOptions;
+  private readonly _gax: { timeout: number } | undefined;
+
+  /** The setup of a Bigtable database. */
+  static create(name?: string): BigtableSetup {
+    return new BigtableSetup(name, (o, n) => new BigtableDatabase(n, o), ['bigtable']);
+  }
+
+  protected constructor(name: string | undefined, options: Readonly<BigtableSetupOptions>) {
+    super('bigtable', name);
+    // attach() checks that .bigtable(...) was called.
+    this._options = options.bigtable ?? { instanceId: '' };
+    const timeoutMs = options.widecolumn?.timeoutMs;
+    this._gax = timeoutMs === undefined ? undefined : { timeout: timeoutMs };
+  }
+
+  protected async open(): Promise<Instance> {
+    const { instanceId, ...client } = this._options;
+    const instance = new Bigtable(client).instance(instanceId);
+    try {
+      await this.check(instance);
+    } catch (e) {
+      await instance.bigtable.close().catch(() => undefined);
+      throw e;
+    }
+    return instance;
+  }
+
+  protected async shut(native: Instance): Promise<void> {
+    await native.bigtable.close();
+  }
+
+  protected async check(native: Instance): Promise<void> {
+    await native.getTables({ view: 'name', pageSize: 1, ...this._gaxOption() });
+  }
+
+  protected async makeTable(
+    native: Instance,
+    table: string,
+    families: readonly string[],
+  ): Promise<void> {
+    try {
+      await native.createTable(table, {
+        families: families.map((name) => ({ name, rule: { versions: 1 } })),
+        ...this._gaxOption(),
+      });
+    } catch (e) {
+      if (this._codeOf(e) !== 6) {
+        throw e;
+      }
+    }
+  }
+
+  protected async removeTable(native: Instance, table: string): Promise<void> {
+    try {
+      await native.table(table).delete(this._gax);
+    } catch (e) {
+      if (this._codeOf(e) !== 5) {
+        throw e;
+      }
+    }
+  }
+
+  protected async readRow(
+    native: Instance,
+    table: string,
+    key: string,
+    columns: readonly WidecolumnColumn[],
+  ): Promise<WidecolumnRawRow | undefined> {
+    const [rows] = await native.table(table).getRows({
+      keys: [key],
+      filter: this._filterOf(columns),
+      decode: false,
+      ...this._gaxOption(),
+    });
+    const row = rows[0];
+    return row === undefined ? undefined : this._rowOf(row);
+  }
+
+  protected async writeRow(
+    native: Instance,
+    table: string,
+    key: string,
+    cells: WidecolumnRawCells,
+  ): Promise<void> {
+    const data: Record<string, Record<string, Buffer>> = {};
+    for (const [family, values] of cells) {
+      data[family] = {};
+      for (const [qualifier, value] of values) {
+        data[family][qualifier] = Buffer.from(value);
+      }
+    }
+    await native.table(table).mutate({ key, data, method: 'insert' }, this._gaxOption());
+  }
+
+  protected async removeRow(
+    native: Instance,
+    table: string,
+    key: string,
+    columns: readonly WidecolumnColumn[],
+  ): Promise<void> {
+    const row = native.table(table).row(key);
+    if (columns.length === 0) {
+      await row.delete(this._gax);
+      return;
+    }
+    await row.deleteCells(
+      columns.map((c) => (c.qualifier === undefined ? c.family : `${c.family}:${c.qualifier}`)),
+      this._gax,
+    );
+  }
+
+  protected async scanRows(
+    native: Instance,
+    table: string,
+    range: WidecolumnRange,
+  ): Promise<WidecolumnRawRow[]> {
+    const { prefix, start, end, limit, columns } = range;
+    const [rows] = await native.table(table).getRows({
+      ...(prefix === undefined ? {} : { prefix }),
+      ...(start === undefined && end === undefined
+        ? {}
+        : {
+            ranges: [
+              {
+                ...(start === undefined ? {} : { start: { value: start, inclusive: true } }),
+                ...(end === undefined ? {} : { end: { value: end, inclusive: false } }),
+              },
+            ],
+          }),
+      limit,
+      filter: this._filterOf(columns),
+      decode: false,
+      ...this._gaxOption(),
+    });
+    return rows.map((r) => this._rowOf(r));
+  }
+
+  protected errorClassOf(e: unknown): WidecolumnErrorClass | undefined {
+    const code = this._codeOf(e);
+    return code === undefined ? undefined : CODES[code];
+  }
+
+  /** `gaxOptions` with the timeout of the connection, when it has one. */
+  private _gaxOption(): { gaxOptions?: { timeout: number } } {
+    return this._gax === undefined ? {} : { gaxOptions: this._gax };
+  }
+
+  /** The latest cell of every column, of the columns asked for when there are any. */
+  private _filterOf(columns: readonly WidecolumnColumn[]): Filter {
+    const latest: Filter = { column: { cellLimit: 1 } };
+    if (columns.length === 0) {
+      return latest;
+    }
+    // A chain is an array; the columns are joined by interleave.
+    const each = columns.map(({ family, qualifier }): Filter[] => {
+      const byFamily = { family: `^${this._literal(family)}$` };
+      return qualifier === undefined
+        ? [byFamily]
+        : [byFamily, { column: `^${this._literal(qualifier)}$` }];
+    });
+    const [first] = each;
+    return each.length === 1 && first !== undefined
+      ? [...first, latest]
+      : [{ interleave: each }, latest];
+  }
+
+  /** A name as an RE2 pattern that matches only itself. */
+  private _literal(name: string): string {
+    return name.replace(RE2_SYNTAX, '\\$&');
+  }
+
+  /** A row of the library as a row of the base. */
+  private _rowOf(row: Row): WidecolumnRawRow {
+    const cells: Record<string, Record<string, Uint8Array>> = {};
+    for (const [family, qualifiers] of Object.entries(row.data as RowData)) {
+      for (const [qualifier, versions] of Object.entries(qualifiers)) {
+        const value = versions[0]?.value;
+        if (value === undefined) {
+          continue;
+        }
+        cells[family] ??= {};
+        cells[family][qualifier] =
+          typeof value === 'string' ? new TextEncoder().encode(value) : new Uint8Array(value);
+      }
+    }
+    const id: unknown = row.id;
+    const key = typeof id === 'string' ? id : new TextDecoder().decode(id as Uint8Array);
+    return { key, cells };
+  }
+
+  /**
+   * The gRPC status code of an error of the library; for a failed mutation (`PartialFailureError`)
+   * that of its first entry.
+   */
+  private _codeOf(e: unknown): number | undefined {
+    if (typeof e !== 'object' || e === null) {
+      return undefined;
+    }
+    if ('code' in e && typeof e.code === 'number') {
+      return e.code;
+    }
+    if ('errors' in e && Array.isArray(e.errors)) {
+      return this._codeOf((e.errors as unknown[])[0]);
+    }
+    return undefined;
+  }
+}

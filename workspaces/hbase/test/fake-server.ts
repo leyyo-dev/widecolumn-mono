@@ -1,0 +1,230 @@
+import type { ProviderFactory } from '@leyyo/core';
+import {
+  HttpClientProvider,
+  HttpClientSetup,
+  type HttpClientReply,
+  type HttpClientRequest,
+  type HttpClientSetupOptions,
+} from '@leyyo/http';
+
+/** A table of the fake server: its families, and its rows by key with cells by `family:qualifier`. */
+interface FakeTable {
+  readonly families: Set<string>;
+  readonly rows: Map<string, Map<string, Uint8Array>>;
+}
+
+/** A cell set of the REST server's JSON. */
+interface CellSet {
+  Row?: { key: string; Cell?: { column: string; $: string }[] }[];
+}
+
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+
+/**
+ * An http-client provider that answers like the HBase REST server, from tables in memory: the
+ * schema, rows by key, cells by column, the stateless scanner. What it does not know answers 400.
+ */
+export class FakeHbaseServer extends HttpClientProvider<undefined> {
+  readonly native = undefined;
+  /** The requests it got. */
+  readonly sent: HttpClientRequest[] = [];
+  /** The tables by name. */
+  readonly tables = new Map<string, FakeTable>();
+  /** When set, the next request answers it. */
+  next: { status: number; text: string } | undefined;
+
+  static create(): HttpClientSetup<FakeHbaseServer> {
+    const factory: ProviderFactory<FakeHbaseServer, HttpClientSetupOptions> = (o, n) =>
+      new FakeHbaseServer(n, o);
+    return new HttpClientSetup(undefined, factory);
+  }
+
+  protected constructor(name: string | undefined, options: Readonly<HttpClientSetupOptions>) {
+    super('fake-hbase', name, options.client);
+  }
+
+  send(request: HttpClientRequest): Promise<HttpClientReply> {
+    this.sent.push(request);
+    const next = this.next;
+    this.next = undefined;
+    return Promise.resolve(
+      next === undefined ? this._answer(request) : this._text(next.status, next.text),
+    );
+  }
+
+  /** The answer of the server to a request. */
+  private _answer(request: HttpClientRequest): HttpClientReply {
+    const url = new URL(request.url);
+    const raw = url.pathname.split('/').filter((s) => s !== '');
+    const [rawTable, rawRow, rawColumns] = raw;
+    if (rawTable === 'version') {
+      return this._json(200, { Version: 'fake' });
+    }
+    if (rawTable === undefined || rawRow === undefined) {
+      return this._text(400, 'Bad request');
+    }
+    const name = decodeURIComponent(rawTable);
+    const table = this.tables.get(name);
+    if (rawRow === 'schema') {
+      return this._schema(request, name, table);
+    }
+    if (table === undefined) {
+      return this._text(404, 'Not found\n\norg.apache.hadoop.hbase.TableNotFoundException');
+    }
+    if (rawRow.endsWith('*')) {
+      return this._scan(table, decodeURIComponent(rawRow.slice(0, -1)), url.searchParams);
+    }
+    const key = decodeURIComponent(rawRow);
+    const columns = rawColumns?.split(',').map((c) => decodeURIComponent(c)) ?? [];
+    if (request.method === 'GET') {
+      return this._get(table, key, columns);
+    }
+    if (request.method === 'PUT') {
+      return this._put(table, request.body);
+    }
+    return request.method === 'DELETE'
+      ? this._delete(table, key, columns)
+      : this._text(400, 'Bad request');
+  }
+
+  private _schema(
+    request: HttpClientRequest,
+    name: string,
+    table: FakeTable | undefined,
+  ): HttpClientReply {
+    if (request.method === 'PUT') {
+      const body = JSON.parse(decoder.decode(request.body)) as { ColumnSchema: { name: string }[] };
+      this.tables.set(name, {
+        families: new Set(body.ColumnSchema.map((c) => c.name)),
+        rows: new Map(),
+      });
+      return this._text(201, '');
+    }
+    if (table === undefined) {
+      return this._text(404, 'Not found');
+    }
+    if (request.method === 'DELETE') {
+      this.tables.delete(name);
+      return this._text(200, '');
+    }
+    return this._json(200, { name, ColumnSchema: [...table.families].map((f) => ({ name: f })) });
+  }
+
+  private _get(table: FakeTable, key: string, columns: readonly string[]): HttpClientReply {
+    const row = table.rows.get(key);
+    const cells = row === undefined ? [] : this._cellsOf(row, columns);
+    return cells.length === 0
+      ? this._text(404, 'Not found')
+      : this._json(200, { Row: [{ key: this._b64(key), Cell: cells }] });
+  }
+
+  private _put(table: FakeTable, body: Uint8Array | undefined): HttpClientReply {
+    const cellSet = JSON.parse(decoder.decode(body)) as CellSet;
+    for (const row of cellSet.Row ?? []) {
+      for (const cell of row.Cell ?? []) {
+        const family = this._text64(cell.column).split(':')[0] ?? '';
+        if (!table.families.has(family)) {
+          return this._text(
+            404,
+            'Not found\n\norg.apache.hadoop.hbase.regionserver.NoSuchColumnFamilyException',
+          );
+        }
+      }
+      const key = this._text64(row.key);
+      const stored = table.rows.get(key) ?? new Map<string, Uint8Array>();
+      for (const cell of row.Cell ?? []) {
+        stored.set(this._text64(cell.column), Buffer.from(cell.$, 'base64'));
+      }
+      table.rows.set(key, stored);
+    }
+    return this._text(200, '');
+  }
+
+  private _delete(table: FakeTable, key: string, columns: readonly string[]): HttpClientReply {
+    const row = table.rows.get(key);
+    if (row === undefined) {
+      return this._text(404, 'Not found');
+    }
+    if (columns.length === 0) {
+      table.rows.delete(key);
+      return this._text(200, '');
+    }
+    const [column = ''] = columns;
+    const matched = [...row.keys()].filter((c) => this._matches(c, [column]));
+    if (matched.length === 0) {
+      return this._text(404, 'Not found');
+    }
+    for (const c of matched) {
+      row.delete(c);
+    }
+    if (row.size === 0) {
+      table.rows.delete(key);
+    }
+    return this._text(200, '');
+  }
+
+  private _scan(table: FakeTable, prefix: string, query: URLSearchParams): HttpClientReply {
+    const start = query.get('startrow');
+    const end = query.get('endrow');
+    const limit = Number(query.get('limit') ?? '1000');
+    const columns = query.getAll('column');
+    const keys = [...table.rows.keys()].sort((a, b) =>
+      Buffer.compare(encoder.encode(a), encoder.encode(b)),
+    );
+    const rows: { key: string; Cell: { column: string; $: string }[] }[] = [];
+    for (const key of keys) {
+      if (
+        rows.length >= limit ||
+        !key.startsWith(prefix) ||
+        (start !== null && key < start) ||
+        (end !== null && key >= end)
+      ) {
+        continue;
+      }
+      const cells = this._cellsOf(table.rows.get(key) ?? new Map(), columns);
+      if (cells.length > 0) {
+        rows.push({ key: this._b64(key), Cell: cells });
+      }
+    }
+    return rows.length === 0 ? this._text(404, 'Not found') : this._json(200, { Row: rows });
+  }
+
+  /** The cells of a row that match the columns, as JSON. */
+  private _cellsOf(
+    row: ReadonlyMap<string, Uint8Array>,
+    columns: readonly string[],
+  ): { column: string; $: string }[] {
+    return [...row]
+      .filter(([column]) => columns.length === 0 || this._matches(column, columns))
+      .map(([column, value]) => ({
+        column: this._b64(column),
+        $: Buffer.from(value).toString('base64'),
+      }));
+  }
+
+  /** Whether `family:qualifier` is one of the columns, or in one of their families. */
+  private _matches(column: string, columns: readonly string[]): boolean {
+    return columns.some((c) => (c.includes(':') ? c === column : column.startsWith(`${c}:`)));
+  }
+
+  private _b64(text: string): string {
+    return Buffer.from(text).toString('base64');
+  }
+
+  private _text64(base64: string): string {
+    return Buffer.from(base64, 'base64').toString();
+  }
+
+  private _json(status: number, body: unknown): HttpClientReply {
+    return {
+      status,
+      headers: { 'content-type': 'application/json' },
+      body: encoder.encode(JSON.stringify(body)),
+    };
+  }
+
+  private _text(status: number, text: string): HttpClientReply {
+    return { status, headers: { 'content-type': 'text/plain' }, body: encoder.encode(text) };
+  }
+}
