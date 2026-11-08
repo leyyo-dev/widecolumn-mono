@@ -1,4 +1,10 @@
-import { BaseError, DeveloperError, sourceSettings, type SourceSettings } from '@leyyo/core';
+import {
+  BaseError,
+  DeveloperError,
+  sourceSettings,
+  type SourceSettings,
+  sourceHookTool,
+} from '@leyyo/core';
 import {
   WidecolumnAuthenticationError,
   WidecolumnDatabaseError,
@@ -7,6 +13,7 @@ import {
   WidecolumnUnavailableError,
   type WidecolumnErrorClass,
 } from './errors.ts';
+import { widecolumnHooks } from './hooks.ts';
 import { widecolumnMetrics, type WidecolumnOperation } from './metrics.ts';
 
 /** A value written to a cell: a text (stored as UTF-8) or bytes. */
@@ -139,6 +146,7 @@ export abstract class WidecolumnBase<
   private _widecolumnResolved: O | undefined;
   private _widecolumnLeyyo: WidecolumnBaseLeyyo<O> | undefined;
   private _native: N | undefined;
+  private _widecolumnOpenedAt = 0;
 
   /**
    * Takes the driver, the name, where the settings come from and what `.native(...)` gave.
@@ -233,7 +241,7 @@ export abstract class WidecolumnBase<
 
   /**
    * Opens the connection; the lifecycle calls it at bootstrap, after the config is loaded. Does
-   * nothing when it is open.
+   * nothing when it is open. Once open, the hooks of the pool's `hook(...)` are told (`opened`).
    * @throws {WidecolumnUnavailableError} and the other error classes, mapped from the library's error.
    */
   async connect(): Promise<void> {
@@ -249,10 +257,21 @@ export abstract class WidecolumnBase<
         throw this.mapError(e, 'connect');
       }
     });
+    this._widecolumnOpenedAt = Date.now();
+    sourceHookTool.opened(widecolumnHooks, {
+      area: 'widecolumn',
+      tech: this.tech,
+      name: this.name,
+      driver: this,
+      settings: this._widecolumnSettings,
+      options: this.resolved(),
+      library: this._widecolumnLibrary,
+    });
   }
 
   /**
-   * Closes the connection; the lifecycle calls it at shutdown. Does nothing when it is closed.
+   * Closes the connection; the lifecycle calls it at shutdown. Does nothing when it is closed. The
+   * hooks are told (`closed`), also when the library fails to close it.
    * @throws {WidecolumnDatabaseError} and the other error classes, mapped from the library's error.
    */
   async close(): Promise<void> {
@@ -265,6 +284,13 @@ export abstract class WidecolumnBase<
       await this.shut(native);
     } catch (e) {
       throw this.mapError(e, 'close');
+    } finally {
+      sourceHookTool.closed(widecolumnHooks, {
+        area: 'widecolumn',
+        tech: this.tech,
+        name: this.name,
+        openedAt: this._widecolumnOpenedAt,
+      });
     }
   }
 

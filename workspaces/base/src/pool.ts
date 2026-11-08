@@ -1,5 +1,6 @@
-import { DeveloperError } from '@leyyo/core';
+import { DeveloperError, type HookTransport, type TransportHookOptions } from '@leyyo/core';
 import { WIDECOLUMN_DEFAULT_NAME, type WidecolumnBase } from './base.ts';
+import { widecolumnHooks, type WidecolumnHook } from './hooks.ts';
 
 /**
  * A class of wide-column connections, abstract ones included. Only its prototype and name are needed, so
@@ -29,7 +30,16 @@ export interface WidecolumnPool {
   find(name?: string): WidecolumnBase | undefined;
   /** Every connection, in the order they were attached. */
   list(): WidecolumnBase[];
-  /** Only for tests: forgets every connection and setup without closing them. */
+  /**
+   * Attaches a hook that is told when a connection opens and closes (`docs/hooks.md` of
+   * leyyo/common-mono): a `WidecolumnHook`, or a transport that sends its events on `widecolumn.opened` and
+   * `widecolumn.closed`. `options.digestKey` digests the secrets of the options; without it they are
+   * left out. Only the application attaches.
+   * @throws {DeveloperError} `leyyo.core.pool.attach-in-construction`,
+   * `leyyo.core.pool.attach-from-package`.
+   */
+  hook(hookOrTransport: WidecolumnHook | HookTransport, options?: TransportHookOptions): void;
+  /** Only for tests: forgets every connection, setup and hook without closing them. */
   $testReset(): void;
 }
 
@@ -76,9 +86,14 @@ export class WidecolumnPoolImpl implements WidecolumnPool {
     return [...this._databases.values()];
   }
 
+  hook(hookOrTransport: WidecolumnHook | HookTransport, options?: TransportHookOptions): void {
+    widecolumnHooks.add(hookOrTransport, options);
+  }
+
   $testReset(): void {
     this._databases.clear();
     this._pending.clear();
+    widecolumnHooks.$testReset();
   }
 
   /** Remembers a setup until it is attached. */

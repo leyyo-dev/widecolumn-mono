@@ -36,3 +36,5 @@ export {
 export { InjectWidecolumn } from './inject.ts';
 export { widecolumns, type WidecolumnBaseClass, type WidecolumnPool } from './pool.ts';
 export { WidecolumnSetup, type WidecolumnFactory, type WidecolumnSetupLeyyo } from './setup.ts';
+export type { WidecolumnHook } from './hooks.ts';
+export type { SecretDigest, SourceClosed, SourceOpened } from '@leyyo/core';

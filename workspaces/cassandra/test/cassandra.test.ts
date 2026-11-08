@@ -1,5 +1,5 @@
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { config, DeveloperError, envSource } from '@leyyo/core';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { config, DeveloperError, envSource, sourceHookTool, type SourceOpened } from '@leyyo/core';
 import {
   WidecolumnAuthenticationError,
   WidecolumnQueryError,
@@ -148,5 +148,85 @@ describe('[3.2] config', () => {
       user: 'ada',
       password: 'secret',
     });
+  });
+});
+
+describe('[3.3] hooks', () => {
+  const key = { id: 'k1', secret: 'hook-key' };
+  /** Lets the hooks, which run after the work without being awaited, finish. */
+  const flush = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+
+  beforeEach(() => {
+    // No server: the driver's own open and close are replaced.
+    const proto = WidecolumnCassandra.prototype as unknown as {
+      open(): Promise<unknown>;
+      shut(native: unknown): Promise<void>;
+    };
+    vi.spyOn(proto, 'open').mockResolvedValue({});
+    vi.spyOn(proto, 'shut').mockResolvedValue(undefined);
+  });
+
+  afterEach(() => {
+    widecolumns.$testReset();
+
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+  });
+
+  it('[3.3.1] the password given in options reaches a hook as a digest, never in clear', async () => {
+    const events: SourceOpened[] = [];
+    widecolumns.hook({ opened: (e) => void events.push(e) }, { digestKey: key });
+    const db = WidecolumnCassandra.create()
+      .configure({
+        contactPoints: ['cassandra'],
+        localDataCenter: 'dc1',
+        keyspace: 'app',
+        user: 'app',
+        password: 'the-password',
+      })
+      .attach();
+    await db.connect();
+    await flush();
+    expect(events[0]).toMatchObject({
+      area: 'widecolumn',
+      tech: 'cassandra',
+      name: 'main',
+      given: 'options',
+      fields: {
+        contactPoints: ['cassandra'],
+        localDataCenter: 'dc1',
+        keyspace: 'app',
+        user: 'app',
+      },
+    });
+    expect(events[0]?.fields['password']).toEqual(sourceHookTool.digest('the-password', key));
+    expect(JSON.stringify(events)).not.toContain('the-password');
+    await db.close();
+  });
+
+  it('[3.3.2] a hook without a key leaves the secret out and names it in omitted', async () => {
+    const sent: object[] = [];
+    widecolumns.hook({
+      send: (_channel, data) => {
+        sent.push(data);
+        return Promise.resolve();
+      },
+      request: () => Promise.reject(new Error('not used')),
+      consume: () => Promise.resolve(() => Promise.resolve()),
+    });
+    const db = WidecolumnCassandra.create()
+      .configure({
+        contactPoints: ['cassandra'],
+        localDataCenter: 'dc1',
+        keyspace: 'app',
+        user: 'app',
+        password: 'the-password',
+      })
+      .attach();
+    await db.connect();
+    await flush();
+    expect(sent[0]).toMatchObject({ omitted: ['password'] });
+    expect(JSON.stringify(sent)).not.toContain('the-password');
+    await db.close();
   });
 });

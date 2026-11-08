@@ -47,6 +47,11 @@ standard TC39 decorators, `@leyyo/core` imported first.
   `widecolumnMetrics` (`widecolumn_operations_total{connection, op, result}`,
   `widecolumn_operation_duration_seconds{connection, op}`), measured in the base for every driver;
   labels never hold a table, a key or a value (`inf.4.3`).
+- Hooks (`docs/hooks.md` of leyyo/common-mono): `widecolumns.hook(...)` attaches a `WidecolumnHook`
+  (`SourceHook` of `@leyyo/core`) or a transport to `widecolumnHooks` (`src/hooks.ts`, not exported).
+  `WidecolumnBase.connect()` calls `sourceHookTool.opened(...)` after a successful open and `close()`
+  calls `sourceHookTool.closed(...)`, so every driver and the memory implementation report;
+  `widecolumns.$testReset()` forgets the hooks too.
 - Every package registers itself with `packageGuard` in `src/guard.ts`, the first import of its
   `index.ts`.
 - Error texts live in `src/assets/i18n/en.json` (the leyyo `txt` rule); a test checks them.

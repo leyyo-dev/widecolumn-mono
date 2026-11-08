@@ -216,3 +216,7 @@ op, result}` and `widecolumn_operation_duration_seconds{connection, op}`, measur
     every driver has them; `ping` is its own `op`, as in columnar-mono. `result` is `ok`,
     `not-found` (a `find` without a row) or `error`; there is no `conflict`, the base has no
     check-and-set. The labels never hold a table, a key or a value (`inf.4.3`).
+12. **Hooks** (2026-11-08, `docs/hooks.md` of leyyo/common-mono). `widecolumns.hook(hookOrTransport,
+options?)` attaches a `WidecolumnHook` (`= SourceHook`) or a transport; the base tells them `opened`
+    after a connection opened and `closed` after it closed (channels `widecolumn.opened`,
+    `widecolumn.closed`), with the secrets of the driver's config as digests.
