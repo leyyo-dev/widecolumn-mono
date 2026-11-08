@@ -1,11 +1,15 @@
 import './guard.ts';
 
 export {
-  CassandraDatabase,
-  CassandraSetup,
-  type CassandraOptions,
-  type CassandraParams,
-  type CassandraResult,
-  type CassandraSetupOptions,
+  WidecolumnCassandra,
+  WidecolumnCassandraSetup,
+  type WidecolumnCassandraNative,
+  type WidecolumnCassandraParams,
+  type WidecolumnCassandraResult,
 } from './cassandra.ts';
+export {
+  WIDECOLUMN_CASSANDRA_CONFIG,
+  WidecolumnCassandraConfig,
+  type WidecolumnCassandraOptions,
+} from './config/cassandra.config.ts';
 export * as cassandra from 'cassandra-driver';

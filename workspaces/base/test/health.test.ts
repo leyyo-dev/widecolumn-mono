@@ -20,7 +20,7 @@ afterEach(() => {
 describe('[5.1] health checks', () => {
   it('[5.1.1] every connection gets a non-critical check once @leyyo/app-infra is loaded', async () => {
     config.load({ sources: [{ name: 'test', keys: () => [], get: () => undefined }] });
-    const main = FakeDatabase.create('main').fake({}).attach();
+    const main = FakeDatabase.create('main').configure({}).attach();
     const host = new WidecolumnHost();
     await host.connect();
     expect((await health.check()).components['widecolumn-main']).toMatchObject({
@@ -33,7 +33,7 @@ describe('[5.1] health checks', () => {
   });
 
   it('[5.1.2] ping fails on a closed connection', async () => {
-    const db = FakeDatabase.create('closed').fake({}).attach();
+    const db = FakeDatabase.create('closed').configure({}).attach();
     await expect(db.ping()).rejects.toThrow(WidecolumnUnavailableError);
   });
 });

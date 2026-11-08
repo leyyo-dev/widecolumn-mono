@@ -3,13 +3,13 @@ import { DeveloperError } from '@leyyo/core';
 import {
   WidecolumnQueryError,
   WidecolumnUnavailableError,
-  type WidecolumnDatabase,
+  type WidecolumnBase,
 } from '@leyyo/widecolumn';
 
 /** What the suite runs on. */
 export interface WidecolumnSuiteTarget {
   /** Creates an attached, unopened connection; the name is unique per call. */
-  readonly attach: (name: string) => WidecolumnDatabase;
+  readonly attach: (name: string) => WidecolumnBase;
   /**
    * Tests the target cannot pass, by their id within the file (`'4.2'` for `[2.4.2]`), with the
    * reason; for databases or emulators that differ. They are skipped.
@@ -31,7 +31,7 @@ export function widecolumnSuite(file: number, target: WidecolumnSuiteTarget): vo
   const table = `leyyosuite${suffix}`;
   const scanned = `leyyoscan${suffix}`;
   const timeoutMs = target.timeoutMs ?? 30_000;
-  let db: WidecolumnDatabase;
+  let db: WidecolumnBase;
 
   /** `it` with the timeout of the target, skipped for a gap of the target. */
   const test =
@@ -49,7 +49,7 @@ export function widecolumnSuite(file: number, target: WidecolumnSuiteTarget): vo
 
   afterAll(async () => {
     // Undefined when the connection could not be attached.
-    if ((db as WidecolumnDatabase | undefined)?.isConnected === true) {
+    if ((db as WidecolumnBase | undefined)?.isConnected === true) {
       await db.dropTable(table);
       await db.dropTable(scanned);
       await db.close();

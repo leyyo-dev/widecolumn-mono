@@ -1,13 +1,14 @@
 import {
-  WidecolumnDatabase,
+  WidecolumnBase,
   WidecolumnQueryError,
   WidecolumnSetup,
+  type WidecolumnSettings,
   type WidecolumnColumn,
   type WidecolumnErrorClass,
+  type WidecolumnOptions,
   type WidecolumnRange,
   type WidecolumnRawCells,
   type WidecolumnRawRow,
-  type WidecolumnSetupOptions,
 } from '@leyyo/widecolumn';
 
 /** A table of the memory database: its families and its rows by key. */
@@ -21,41 +22,39 @@ export interface MemoryWidecolumnTable {
 /** The tables of a memory database, by name: its native client. */
 export type MemoryWidecolumnStore = Map<string, MemoryWidecolumnTable>;
 
-/** The options of `.memory(...)`; none so far. */
-export type MemoryWidecolumnOptions = Readonly<Record<string, never>>;
+/** The options of a memory database: none but those every driver shares. */
+export type WidecolumnMemoryOptions = WidecolumnOptions;
 
-/** Options a memory setup collects, by setup method. */
-export interface MemoryWidecolumnSetupOptions extends WidecolumnSetupOptions {
-  readonly memory?: MemoryWidecolumnOptions;
-}
-
-/** The setup of `MemoryWidecolumnDatabase`: `.memory({})`, `.attach()`. */
-export class MemoryWidecolumnSetup extends WidecolumnSetup<
-  MemoryWidecolumnDatabase,
-  MemoryWidecolumnSetupOptions
-> {
-  /** The memory database's own method; required. */
-  memory(options: MemoryWidecolumnOptions): this {
-    return this.set('memory', options);
-  }
-}
+/** The setup of `WidecolumnMemory`: `.configure({})`, `.attach()`. */
+export class WidecolumnMemorySetup extends WidecolumnSetup<
+  WidecolumnMemory,
+  WidecolumnMemoryOptions
+> {}
 
 const encoder = new TextEncoder();
 
 /**
  * A wide-column database in memory (the leyyo rule `prv.6.8`), for tests without a server:
- * `MemoryWidecolumnDatabase.create('profiles').memory({}).attach()`. It keeps the latest value of
+ * `WidecolumnMemory.create('profiles').configure({}).attach()`. It keeps the latest value of
  * every cell, sorts rows by the UTF-8 bytes of their keys like Bigtable and HBase, and refuses an
- * unknown table or family with `WidecolumnQueryError`. Its tables are gone when it closes.
+ * unknown table or family with `WidecolumnQueryError`. It has no config: `.configure(...)` takes
+ * only options. Its tables are gone when it closes.
  */
-export class MemoryWidecolumnDatabase extends WidecolumnDatabase<MemoryWidecolumnStore> {
+export class WidecolumnMemory extends WidecolumnBase<MemoryWidecolumnStore> {
   /** The setup of a memory database. */
-  static create(name?: string): MemoryWidecolumnSetup {
-    return new MemoryWidecolumnSetup(name, (_o, n) => new MemoryWidecolumnDatabase(n), ['memory']);
+  static create(name?: string): WidecolumnMemorySetup {
+    return new WidecolumnMemorySetup(
+      name,
+      (settings, n) => new WidecolumnMemory(n, settings),
+      undefined,
+    );
   }
 
-  protected constructor(name: string | undefined) {
-    super('memory', name);
+  protected constructor(
+    name: string,
+    settings: WidecolumnSettings<WidecolumnMemoryOptions, WidecolumnMemoryOptions>,
+  ) {
+    super('memory', name, settings);
   }
 
   protected open(): Promise<MemoryWidecolumnStore> {

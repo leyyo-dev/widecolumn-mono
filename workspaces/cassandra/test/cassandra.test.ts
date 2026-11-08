@@ -1,5 +1,5 @@
-import { afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { DeveloperError } from '@leyyo/core';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { config, DeveloperError, envSource } from '@leyyo/core';
 import {
   WidecolumnAuthenticationError,
   WidecolumnQueryError,
@@ -8,42 +8,38 @@ import {
   widecolumns,
 } from '@leyyo/widecolumn';
 import { widecolumnSuite } from '@leyyo/widecolumn/testing';
-import { CassandraDatabase, cassandra } from '@leyyo/widecolumn-cassandra';
+import {
+  WIDECOLUMN_CASSANDRA_CONFIG,
+  WidecolumnCassandra,
+  cassandra,
+  type WidecolumnCassandraOptions,
+} from '@leyyo/widecolumn-cassandra';
 
-// The server tests run when CASSANDRA_URL is set
-// (cassandra://user:password@host:9042/keyspace?dc=datacenter1); skipped otherwise. The keyspace
-// is created when it is missing.
-const url = process.env['CASSANDRA_URL'];
-
-/** The client options of CASSANDRA_URL. */
-function optionsOf(address: string): {
-  contactPoints: string[];
-  localDataCenter: string;
-  keyspace: string;
-  credentials?: { username: string; password: string };
-} {
-  const parsed = new URL(address);
-  const username = decodeURIComponent(parsed.username);
-  return {
-    contactPoints: [`${parsed.hostname}:${parsed.port === '' ? '9042' : parsed.port}`],
-    localDataCenter: parsed.searchParams.get('dc') ?? 'datacenter1',
-    keyspace: parsed.pathname.slice(1),
-    ...(username === ''
-      ? {}
-      : { credentials: { username, password: decodeURIComponent(parsed.password) } }),
-  };
-}
+// The server tests run when WIDECOLUMN_CASSANDRA_CONTACT_POINTS is set (localhost:9042), with
+// _LOCAL_DATA_CENTER, _KEYSPACE, _USER and _PASSWORD as the server needs; skipped otherwise. The
+// keyspace is created when it is missing.
+const points = process.env['WIDECOLUMN_CASSANDRA_CONTACT_POINTS'];
+const env = (key: string): string | undefined => process.env[`WIDECOLUMN_CASSANDRA_${key}`];
+const options: WidecolumnCassandraOptions = {
+  contactPoints: (points ?? 'localhost').split(';').map((i) => i.trim()),
+  localDataCenter: env('LOCAL_DATA_CENTER') ?? 'datacenter1',
+  keyspace: env('KEYSPACE') ?? 'leyyo_test',
+  user: env('USER'),
+  password: env('PASSWORD'),
+};
 
 afterEach(() => {
   widecolumns.$testReset();
 });
 
-describe.skipIf(url === undefined)('[2] Cassandra server', () => {
-  const options = optionsOf(url ?? 'cassandra://localhost/leyyo');
-
+describe.skipIf(points === undefined)('[2] Cassandra server', () => {
   beforeAll(async () => {
-    const { keyspace, ...rest } = options;
-    const client = new cassandra.Client(rest);
+    const { contactPoints, localDataCenter, keyspace, user, password } = options;
+    const client = new cassandra.Client({
+      contactPoints: [...contactPoints],
+      localDataCenter,
+      ...(user === undefined ? {} : { credentials: { username: user, password: password ?? '' } }),
+    });
     await client.connect();
     await client.execute(
       `CREATE KEYSPACE IF NOT EXISTS ${keyspace} WITH replication = ` +
@@ -53,13 +49,13 @@ describe.skipIf(url === undefined)('[2] Cassandra server', () => {
   }, 60_000);
 
   widecolumnSuite(2, {
-    attach: (name) => CassandraDatabase.create(name).cassandra(options).attach(),
+    attach: (name) => WidecolumnCassandra.create(name).configure(options).attach(),
     gaps: { '5.2': 'Cassandra has no column families; the table keeps any family' },
   });
 
   describe('[2.7] CQL', () => {
     it('[2.7.1] runs a statement with positional and named parameters', async () => {
-      const db = CassandraDatabase.create('cql').cassandra(options).attach();
+      const db = WidecolumnCassandra.create('cql').configure(options).attach();
       await db.connect();
       const table = `leyyocql${String(process.pid)}`;
       await db.createTable(table, ['f']);
@@ -79,17 +75,16 @@ describe.skipIf(url === undefined)('[2] Cassandra server', () => {
 });
 
 describe('[3.1] Cassandra without a server', () => {
-  it('[3.1.1] the keyspace is required', () => {
-    expect(() =>
-      CassandraDatabase.create('no-keyspace')
-        .cassandra({ contactPoints: ['localhost'], localDataCenter: 'dc1', keyspace: '' })
-        .attach(),
-    ).toThrow(DeveloperError);
+  it('[3.1.1] the keyspace is required', async () => {
+    const db = WidecolumnCassandra.create('no-keyspace')
+      .configure({ contactPoints: ['localhost'], localDataCenter: 'dc1', keyspace: '' })
+      .attach();
+    await expect(db.connect()).rejects.toThrow(DeveloperError);
   });
 
   it('[3.1.2] maps the errors of the driver by their class and code', () => {
-    const db = CassandraDatabase.create('errors')
-      .cassandra({ contactPoints: ['localhost'], localDataCenter: 'dc1', keyspace: 'ks' })
+    const db = WidecolumnCassandra.create('errors')
+      .configure({ contactPoints: ['localhost'], localDataCenter: 'dc1', keyspace: 'ks' })
       .attach();
     const { errors, types } = cassandra;
     const codes = types.responseErrorCodes;
@@ -110,11 +105,48 @@ describe('[3.1] Cassandra without a server', () => {
   });
 
   it('[3.1.3] refuses scan and runs nothing before connect', async () => {
-    const db = CassandraDatabase.create('closed')
-      .cassandra({ contactPoints: ['localhost'], localDataCenter: 'dc1', keyspace: 'ks' })
+    const db = WidecolumnCassandra.create('closed')
+      .configure({ contactPoints: ['localhost'], localDataCenter: 'dc1', keyspace: 'ks' })
       .attach();
     expect(db.hasScan).toBe(false);
     await expect(db.scan('t')).rejects.toThrow(DeveloperError);
     await expect(db.execute('SELECT 1')).rejects.toThrow(WidecolumnUnavailableError);
+  });
+});
+
+describe('[3.2] config', () => {
+  afterEach(() => {
+    config.$testReset();
+    vi.unstubAllEnvs();
+  });
+
+  it('[3.2.1] the main connection reads WIDECOLUMN_CASSANDRA_*, another name its own keys', () => {
+    vi.stubEnv('WIDECOLUMN_CASSANDRA_CONTACT_POINTS', 'one:9042;two');
+    vi.stubEnv('WIDECOLUMN_CASSANDRA_LOCAL_DATA_CENTER', 'dc1');
+    vi.stubEnv('WIDECOLUMN_CASSANDRA_KEYSPACE', 'app');
+    vi.stubEnv('WIDECOLUMN_CASSANDRA_TIMEOUT_MS', '5000');
+    vi.stubEnv('WIDECOLUMN_CASSANDRA_PROFILES_CONTACT_POINTS', 'three');
+    vi.stubEnv('WIDECOLUMN_CASSANDRA_PROFILES_LOCAL_DATA_CENTER', 'dc2');
+    vi.stubEnv('WIDECOLUMN_CASSANDRA_PROFILES_KEYSPACE', 'profiles');
+    vi.stubEnv('WIDECOLUMN_CASSANDRA_PROFILES_USER', 'ada');
+    vi.stubEnv('WIDECOLUMN_CASSANDRA_PROFILES_PASSWORD', 'secret');
+    const main = WidecolumnCassandra.create().configure(WIDECOLUMN_CASSANDRA_CONFIG).attach();
+    const profiles = WidecolumnCassandra.create('profiles')
+      .configure(WIDECOLUMN_CASSANDRA_CONFIG)
+      .attach();
+    config.load({ sources: [envSource()] });
+    expect(main.$leyyo.options()).toMatchObject({
+      contactPoints: ['one:9042', 'two'],
+      localDataCenter: 'dc1',
+      keyspace: 'app',
+      timeoutMs: 5000,
+    });
+    expect(profiles.$leyyo.options()).toMatchObject({
+      contactPoints: ['three'],
+      localDataCenter: 'dc2',
+      keyspace: 'profiles',
+      user: 'ada',
+      password: 'secret',
+    });
   });
 });

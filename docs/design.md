@@ -30,13 +30,13 @@ leyyo/columnar-mono.
 
 Databases are not providers (`prv.6.1`):
 
-| sql-mono      | widecolumn-mono      | Role                                                        |
-| ------------- | -------------------- | ----------------------------------------------------------- |
-| `SqlDatabase` | `WidecolumnDatabase` | abstract base of a connection; drivers extend it            |
-| `SqlSetup`    | `WidecolumnSetup`    | the setup chain, ending with `.attach()`                    |
-| `sqls`        | `widecolumns`        | the pool of attached connections, by name (`prv.6.4`)       |
-| `SqlHost`     | `WidecolumnHost`     | joins the lifecycle: opens at bootstrap, closes at shutdown |
-| `@InjectSql`  | `@InjectWidecolumn`  | lazy accessor over the pool                                 |
+| sql-mono     | widecolumn-mono     | Role                                                        |
+| ------------ | ------------------- | ----------------------------------------------------------- |
+| `SqlBase`    | `WidecolumnBase`    | abstract base of a connection; drivers extend it            |
+| `SqlSetup`   | `WidecolumnSetup`   | the setup chain, ending with `.attach()`                    |
+| `sqls`       | `widecolumns`       | the pool of attached connections, by name (`prv.6.4`)       |
+| `SqlHost`    | `WidecolumnHost`    | joins the lifecycle: opens at bootstrap, closes at shutdown |
+| `@InjectSql` | `@InjectWidecolumn` | lazy accessor over the pool                                 |
 
 ## 3. Packages
 
@@ -57,22 +57,33 @@ Databases are not providers (`prv.6.1`):
 
 ## 4. Setup
 
+Every driver follows the leyyo `dsr` rule: `Widecolumn{Driver}.create(name?)`, one
+`.configure(...)` with the options or the config, an optional `.native(...)` with the library's
+own options, `.attach()`.
+
 ```ts
-CassandraDatabase.create('profiles')
-  .widecolumn({ timeoutMs: 5_000 })
-  .cassandra({ contactPoints, localDataCenter: 'dc1', keyspace: 'app', credentials })
+WidecolumnCassandra.create().configure(WIDECOLUMN_CASSANDRA_CONFIG).attach(); // WIDECOLUMN_CASSANDRA_*
+WidecolumnCassandra.create('profiles')
+  .configure({ contactPoints: ['cassandra:9042'], localDataCenter: 'dc1', keyspace: 'app' })
+  .native({ sslOptions })
   .attach();
 
-BigtableDatabase.create('events').bigtable({ projectId, instanceId }).attach();
-HbaseDatabase.create('logs').hbase({ url: 'http://hbase-rest:8080' }).attach();
-AzureTableDatabase.create('carts').azure({ connectionString }).attach();
+WidecolumnBigtable.create('events').configure({ projectId, instanceId }).attach();
+WidecolumnHbase.create('logs').configure({ url: 'http://hbase-rest:8080' }).attach();
+WidecolumnAzure.create('carts').configure({ connectionString }).attach();
 ```
 
-- `create(name?)`: kebab-case, unique among all wide-column connections; `default` without one.
-- The driver method takes where the database is and how to log in, the library's own options
-  passed through. It is required, `.widecolumn(...)` is optional.
-- `.attach()`: checks the options, creates the connection, adds it to the pool and returns it.
-  Nothing connects before `WidecolumnHost` opens it at bootstrap.
+- `create(name?)`: kebab-case, unique among all wide-column connections; `main` without one. A
+  connection of another name reads `WIDECOLUMN_{DRIVER}_{NAME}_*` from the config.
+- `.configure(...)` is required: the options, or the config's token, class or an arrow returning
+  it, read at bootstrap after the config is loaded.
+- `.native(...)`: what no environment variable carries (TLS objects, credential objects, client
+  settings); the options win over it, with a warning. HBase has none.
+- Options that hold objects or functions (HBase's `tokenProvider`, `basicAuth`, `headers`;
+  Azure's `credential`) only code gives; their configs are `WidecolumnHbaseConf` and
+  `WidecolumnAzureConf`.
+- `.attach()`: creates the connection, adds it to the pool and returns it. Nothing connects, and
+  no config is read, before `WidecolumnHost` opens it at bootstrap.
 
 ## 5. Common options
 
@@ -82,15 +93,17 @@ interface WidecolumnOptions {
 }
 ```
 
+Every driver's options extend it, and every config has `WIDECOLUMN_{DRIVER}_TIMEOUT_MS`.
+
 ## 6. DI and the pool
 
 ```ts
 widecolumns.get('profiles');
-widecolumns.get(CassandraDatabase, 'profiles'); // typed `native` and `execute`
+widecolumns.get(WidecolumnCassandra, 'profiles'); // typed `native` and `execute`
 
 @Injectable()
 class ProfileService {
-  @InjectWidecolumn('profiles') accessor db!: WidecolumnDatabase;
+  @InjectWidecolumn('profiles') accessor db!: WidecolumnBase;
 }
 ```
 
@@ -150,11 +163,12 @@ Params: `database` (the connection name) and `op` (`find`, `put`, `delete`, `sca
 ## 9. Tests
 
 - `@leyyo/widecolumn/testing` ships the shared suite (`widecolumnSuite`) and the memory database
-  (`MemoryWidecolumnDatabase`); the suite runs against the memory database always.
+  (`WidecolumnMemory`); the suite runs against the memory database always.
 - HBase runs it always against a fake REST server in memory, and against a server with
-  `HBASE_URL`.
-- Cassandra (`CASSANDRA_URL`), the Bigtable emulator (`BIGTABLE_EMULATOR_URL`), Bigtable
-  (`BIGTABLE_PROJECT`, `BIGTABLE_INSTANCE`) and Azure (`AZURE_TABLES_URL`) run it when set.
+  `WIDECOLUMN_HBASE_URL`.
+- Cassandra (`WIDECOLUMN_CASSANDRA_CONTACT_POINTS`), the Bigtable emulator
+  (`WIDECOLUMN_BIGTABLE_API_ENDPOINT` with `_INSTANCE_ID`), Bigtable (`_INSTANCE_ID` without an
+  endpoint) and Azure (`WIDECOLUMN_AZURE_CONNECTION_STRING`) run it when set (`dsr.7.1`).
 - The suite takes `gaps`, tests a target skips with a reason: Cassandra and Azure do not check
   families, the Bigtable emulator answers an unknown family with `INTERNAL`.
 - First run, 2026-11-07: memory, the Bigtable emulator, Azurite and ScyllaDB 6.2 (for
@@ -191,10 +205,10 @@ Taken on 2026-11-07:
    reads take the latest cell everywhere.
 8. **Families checked where the database knows them.** Bigtable, HBase and the memory database
    refuse an unknown family with `WidecolumnQueryError`; Cassandra and Azure keep any family.
-9. **Memory implementation in the base** (`prv.6.8`): `MemoryWidecolumnDatabase` in
+9. **Memory implementation in the base** (`prv.6.8`): `WidecolumnMemory` in
    `@leyyo/widecolumn/testing`; there is no embedded wide-column engine to stand in for it.
-10. **Names.** The Azure driver is `@leyyo/widecolumn-azure`, its class `AzureTableDatabase`
-    (the cloud's name, `prv.2.9`); Bigtable keeps its product name, `@leyyo/widecolumn-bigtable`,
+10. **Names.** The Azure driver is `@leyyo/widecolumn-azure`, its class `WidecolumnAzure` (the
+    cloud's name, `prv.2.9`; `dsr.2.2` since 2026-11-08); Bigtable keeps its product name, `@leyyo/widecolumn-bigtable`,
     as in `workspaces.md`.
 11. **Metrics** (2026-11-07, through `@leyyo/app-infra`). `widecolumn_operations_total{connection,
 op, result}` and `widecolumn_operation_duration_seconds{connection, op}`, measured in the base

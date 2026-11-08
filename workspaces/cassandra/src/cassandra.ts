@@ -1,7 +1,7 @@
-import { DeveloperError } from '@leyyo/core';
+import { DeveloperError, logger } from '@leyyo/core';
 import {
   WidecolumnAuthenticationError,
-  WidecolumnDatabase,
+  WidecolumnBase,
   WidecolumnQueryError,
   WidecolumnQuotaError,
   WidecolumnSetup,
@@ -10,35 +10,45 @@ import {
   type WidecolumnErrorClass,
   type WidecolumnRawCells,
   type WidecolumnRawRow,
-  type WidecolumnSetupOptions,
+  type WidecolumnSettings,
 } from '@leyyo/widecolumn';
-import { Client, errors, type DseClientOptions, type QueryOptions } from 'cassandra-driver';
+import { auth, Client, errors, type DseClientOptions, type QueryOptions } from 'cassandra-driver';
+import {
+  WidecolumnCassandraConfig,
+  type WidecolumnCassandraOptions,
+} from './config/cassandra.config.ts';
 
 /**
- * The options of `.cassandra(...)`: the client options of cassandra-driver as they are
- * (`contactPoints`, `localDataCenter`, `credentials`, `authProvider`, `sslOptions`, ...). The
- * `keyspace` is required: the tables of the connection live in it.
+ * The library's own options of `.native(...)`: cassandra-driver's client options (TLS, policies,
+ * pooling, socket options, an `authProvider`). The nodes, the data center, the keyspace and the
+ * credentials are the options'.
  */
-export type CassandraOptions = DseClientOptions & { readonly keyspace: string };
+export type WidecolumnCassandraNative = Omit<
+  DseClientOptions,
+  'contactPoints' | 'localDataCenter' | 'keyspace' | 'credentials'
+>;
 
-/** Options a Cassandra setup collects, by setup method. */
-export interface CassandraSetupOptions extends WidecolumnSetupOptions {
-  readonly cassandra?: CassandraOptions;
-}
+/**
+ * The setup of `WidecolumnCassandra`: `.configure(...)`, `.native(...)` with the client options of
+ * cassandra-driver, `.attach()`.
+ */
+export class WidecolumnCassandraSetup extends WidecolumnSetup<
+  WidecolumnCassandra,
+  WidecolumnCassandraOptions,
+  WidecolumnCassandraOptions,
+  WidecolumnCassandraNative
+> {}
 
-/** The setup of `CassandraDatabase`: `.widecolumn(...)`, `.cassandra(...)`, `.attach()`. */
-export class CassandraSetup extends WidecolumnSetup<CassandraDatabase, CassandraSetupOptions> {
-  /** Where the cluster is, how to log in and the keyspace; required. */
-  cassandra(options: CassandraOptions): this {
-    return this.set('cassandra', options);
-  }
-}
+const log = logger.named('leyyo.widecolumn.cassandra');
+
+/** The keys of the client's options that the options of the connection set. */
+const OWN_KEYS = ['contactPoints', 'localDataCenter', 'keyspace', 'credentials'] as const;
 
 /** The parameters of a CQL statement: positional (`?`, an array) or named (`:name`, an object). */
-export type CassandraParams = readonly unknown[] | Readonly<Record<string, unknown>>;
+export type WidecolumnCassandraParams = readonly unknown[] | Readonly<Record<string, unknown>>;
 
 /** What `execute` gives back. */
-export interface CassandraResult<R = Record<string, unknown>> {
+export interface WidecolumnCassandraResult<R = Record<string, unknown>> {
   /** The rows as cassandra-driver gives them; empty for a statement that returns none. */
   readonly rows: R[];
 }
@@ -62,7 +72,9 @@ const CODES: Readonly<Record<number, WidecolumnErrorClass>> = {
 /**
  * Apache Cassandra and every database of its protocol (ScyllaDB, Amazon Keyspaces, Azure Cosmos
  * DB for Apache Cassandra, DataStax Astra) on cassandra-driver:
- * `CassandraDatabase.create('profiles').cassandra({ contactPoints, localDataCenter, keyspace }).attach()`.
+ * `WidecolumnCassandra.create().configure(WIDECOLUMN_CASSANDRA_CONFIG).attach()` reads
+ * `WIDECOLUMN_CASSANDRA_*`, `.configure({ contactPoints, localDataCenter, keyspace })` takes the
+ * options.
  *
  * The rows of the base live in tables of one shape, a wide row per key:
  * `(key text, family text, qualifier text, value blob, PRIMARY KEY ((key), family, qualifier))`,
@@ -70,30 +82,39 @@ const CODES: Readonly<Record<number, WidecolumnErrorClass>> = {
  * hash of their key, so `scan` is refused (`hasScan` is `false`), and families are not checked.
  * Any other table is reached with `execute` and CQL.
  */
-export class CassandraDatabase extends WidecolumnDatabase<Client> {
+export class WidecolumnCassandra extends WidecolumnBase<Client, WidecolumnCassandraOptions> {
   override readonly hasScan = false;
-  private readonly _options: CassandraOptions;
-  private readonly _query: QueryOptions;
+  private readonly _library: WidecolumnCassandraNative;
+  private _queryOptions: QueryOptions | undefined;
 
-  /** The setup of a Cassandra database. */
-  static create(name?: string): CassandraSetup {
-    return new CassandraSetup(name, (o, n) => new CassandraDatabase(n, o), ['cassandra']);
+  /** The setup of a Cassandra connection. */
+  static create(name?: string): WidecolumnCassandraSetup {
+    return new WidecolumnCassandraSetup(
+      name,
+      (settings, n, library) => new WidecolumnCassandra(n, settings, library),
+      WidecolumnCassandraConfig,
+    );
   }
 
-  /** @throws {DeveloperError} `leyyo.widecolumn.cassandra.missing-keyspace`. */
-  protected constructor(name: string | undefined, options: Readonly<CassandraSetupOptions>) {
-    super('cassandra', name);
-    // attach() checks that .cassandra(...) was called.
-    this._options = options.cassandra ?? { keyspace: '' };
-    if (this._options.keyspace === '') {
-      throw new DeveloperError(
-        'leyyo.widecolumn.cassandra.missing-keyspace',
-        'A Cassandra connection needs the keyspace its tables live in',
-        { database: this.name },
-      );
+  protected constructor(
+    name: string,
+    settings: WidecolumnSettings<WidecolumnCassandraOptions, WidecolumnCassandraOptions>,
+    library: WidecolumnCassandraNative | undefined,
+  ) {
+    super('cassandra', name, settings, library);
+    this._library = library ?? {};
+  }
+
+  /** The options of every statement: prepared, with the timeout of the options. */
+  private get _query(): QueryOptions {
+    if (this._queryOptions === undefined) {
+      const timeoutMs = this.timeoutMs;
+      this._queryOptions = {
+        prepare: true,
+        ...(timeoutMs === undefined ? {} : { readTimeout: timeoutMs }),
+      };
     }
-    const timeoutMs = options.widecolumn?.timeoutMs;
-    this._query = { prepare: true, ...(timeoutMs === undefined ? {} : { readTimeout: timeoutMs }) };
+    return this._queryOptions;
   }
 
   /**
@@ -104,8 +125,8 @@ export class CassandraDatabase extends WidecolumnDatabase<Client> {
    */
   async execute<R = Record<string, unknown>>(
     cql: string,
-    params?: CassandraParams,
-  ): Promise<CassandraResult<R>> {
+    params?: WidecolumnCassandraParams,
+  ): Promise<WidecolumnCassandraResult<R>> {
     const native = this.getOpenNative('execute');
     try {
       const result = await native.execute(cql, params as unknown[] | undefined, this._query);
@@ -115,8 +136,38 @@ export class CassandraDatabase extends WidecolumnDatabase<Client> {
     }
   }
 
+  /**
+   * Creates the client and connects; the options win over `.native(...)`.
+   * @throws {DeveloperError} `leyyo.widecolumn.cassandra.missing-keyspace`.
+   */
   protected async open(): Promise<Client> {
-    const client = new Client(this._options);
+    const { contactPoints, localDataCenter, keyspace, user, password } = this.resolved();
+    if (keyspace === '') {
+      throw new DeveloperError(
+        'leyyo.widecolumn.cassandra.missing-keyspace',
+        'A Cassandra connection needs the keyspace its tables live in',
+        { database: this.name },
+      );
+    }
+    for (const key of OWN_KEYS) {
+      if ((this._library as DseClientOptions)[key] !== undefined) {
+        log.warn(`${key} of .native(...) is overridden by the options`, { database: this.name });
+      }
+    }
+    if (user !== undefined && this._library.authProvider !== undefined) {
+      log.warn('authProvider of .native(...) is overridden by the user of the options', {
+        database: this.name,
+      });
+    }
+    const client = new Client({
+      ...this._library,
+      contactPoints: [...contactPoints],
+      localDataCenter,
+      keyspace,
+      ...(user === undefined
+        ? {}
+        : { authProvider: new auth.PlainTextAuthProvider(user, password ?? '') }),
+    });
     try {
       await client.connect();
     } catch (e) {

@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { config, envSource } from '@leyyo/core';
 import {
   WidecolumnAuthenticationError,
   WidecolumnDatabaseError,
@@ -8,43 +9,47 @@ import {
   widecolumns,
 } from '@leyyo/widecolumn';
 import { widecolumnSuite } from '@leyyo/widecolumn/testing';
-import { BigtableDatabase } from '@leyyo/widecolumn-bigtable';
+import {
+  WIDECOLUMN_BIGTABLE_CONFIG,
+  WidecolumnBigtable,
+  type WidecolumnBigtableOptions,
+} from '@leyyo/widecolumn-bigtable';
 
-// The emulator tests run when BIGTABLE_EMULATOR_URL is set (localhost:8086); Bigtable itself
-// when BIGTABLE_PROJECT and BIGTABLE_INSTANCE are set, with Application Default Credentials.
-const emulator = process.env['BIGTABLE_EMULATOR_URL'];
-const project = process.env['BIGTABLE_PROJECT'];
-const instance = process.env['BIGTABLE_INSTANCE'];
+// The tests run when WIDECOLUMN_BIGTABLE_INSTANCE_ID is set, with _PROJECT_ID: against the emulator
+// when WIDECOLUMN_BIGTABLE_API_ENDPOINT is set too (localhost:8086), else against Bigtable itself
+// with Application Default Credentials; skipped otherwise.
+const env = (key: string): string | undefined => process.env[`WIDECOLUMN_BIGTABLE_${key}`];
+const instance = env('INSTANCE_ID');
+const endpoint = env('API_ENDPOINT');
+const options: WidecolumnBigtableOptions = {
+  projectId: env('PROJECT_ID'),
+  instanceId: instance ?? '',
+  apiEndpoint: endpoint,
+};
 
 afterEach(() => {
   widecolumns.$testReset();
 });
 
-describe.skipIf(emulator === undefined)('[2] Bigtable emulator', () => {
+describe.skipIf(instance === undefined || endpoint === undefined)('[2] Bigtable emulator', () => {
   widecolumnSuite(2, {
-    attach: (name) =>
-      BigtableDatabase.create(name)
-        .bigtable({ projectId: 'leyyo', instanceId: 'suite', apiEndpoint: emulator ?? '' })
-        .attach(),
+    attach: (name) => WidecolumnBigtable.create(name).configure(options).attach(),
     gaps: {
       '5.2': 'the emulator answers an unknown family with INTERNAL, Bigtable with NOT_FOUND',
     },
   });
 });
 
-describe.skipIf(project === undefined || instance === undefined)('[3] Bigtable', () => {
+describe.skipIf(instance === undefined || endpoint !== undefined)('[3] Bigtable', () => {
   widecolumnSuite(3, {
-    attach: (name) =>
-      BigtableDatabase.create(name)
-        .bigtable({ projectId: project ?? '', instanceId: instance ?? '' })
-        .attach(),
+    attach: (name) => WidecolumnBigtable.create(name).configure(options).attach(),
   });
 });
 
 describe('[4.1] Bigtable without a server', () => {
   it('[4.1.1] maps the gRPC status codes', () => {
-    const db = BigtableDatabase.create('errors')
-      .bigtable({ projectId: 'p', instanceId: 'i' })
+    const db = WidecolumnBigtable.create('errors')
+      .configure({ projectId: 'p', instanceId: 'i' })
       .attach();
     const cases: [number, unknown][] = [
       [3, WidecolumnQueryError],
@@ -63,5 +68,29 @@ describe('[4.1] Bigtable without a server', () => {
     expect(db.mapError(new Error('plain'))).toBeInstanceOf(WidecolumnDatabaseError);
     const partial = Object.assign(new Error('partial'), { errors: [{ code: 5 }] });
     expect(db.mapError(partial)).toBeInstanceOf(WidecolumnQueryError);
+  });
+});
+
+describe('[4.2] config', () => {
+  afterEach(() => {
+    config.$testReset();
+    vi.unstubAllEnvs();
+  });
+
+  it('[4.2.1] reads WIDECOLUMN_BIGTABLE_*, the variables of the Google library as aliases', () => {
+    vi.stubEnv('GOOGLE_CLOUD_PROJECT', 'from-google');
+    vi.stubEnv('BIGTABLE_EMULATOR_HOST', 'localhost:8086');
+    vi.stubEnv('WIDECOLUMN_BIGTABLE_PROJECT_ID', 'own');
+    vi.stubEnv('WIDECOLUMN_BIGTABLE_API_ENDPOINT', undefined);
+    vi.stubEnv('WIDECOLUMN_BIGTABLE_INSTANCE_ID', 'profiles');
+    vi.stubEnv('WIDECOLUMN_BIGTABLE_TIMEOUT_MS', '3000');
+    const db = WidecolumnBigtable.create().configure(WIDECOLUMN_BIGTABLE_CONFIG).attach();
+    config.load({ sources: [envSource()] });
+    expect(db.$leyyo.options()).toMatchObject({
+      projectId: 'own',
+      instanceId: 'profiles',
+      apiEndpoint: 'localhost:8086',
+      timeoutMs: 3000,
+    });
   });
 });

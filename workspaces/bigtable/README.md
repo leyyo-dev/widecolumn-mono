@@ -40,17 +40,49 @@ The Google Cloud Bigtable driver of `@leyyo/widecolumn`, on `@google-cloud/bigta
 Applications import the library from here (`bigtable`) and never install it themselves.
 
 ```ts
-import { BigtableDatabase } from '@leyyo/widecolumn-bigtable';
+import { WidecolumnBigtable } from '@leyyo/widecolumn-bigtable';
 
-const events = BigtableDatabase.create('events')
-  .bigtable({ projectId: 'acme', instanceId: 'main', appProfileId: 'app' })
+const events = WidecolumnBigtable.create('events')
+  .configure({ projectId: 'acme', instanceId: 'main', appProfileId: 'app' })
+  .native({ keyFilename: '/secrets/sa.json' }) // the client's own options; optional
   .attach();
 
 await events.put('clicks', 'user-1#2026-11-07', { click: { page: '/home' } });
 await events.scan('clicks', { prefix: 'user-1#', limit: 20 });
 ```
 
-`.bigtable(...)` takes the client options as they are (`credentials`, `keyFilename`,
-`appProfileId`, ...) and the `instanceId`; for the emulator, `apiEndpoint` is its `host:port`.
+The options are the project, the `instanceId`, the app profile and the endpoint (for the emulator,
+`apiEndpoint` is its `host:port`); the config reads `GOOGLE_CLOUD_PROJECT` and
+`BIGTABLE_EMULATOR_HOST` as aliases. How to log in (`credentials`, `keyFilename`) and the other
+client options go to `.native(...)`; without them the client takes Application Default
+Credentials.
 `createTable` sets one version per family, reads take the latest cell, a `put` is one atomic
 mutation of the row. `timeoutMs` is the gax `timeout` of every call. `native` is the `Instance`.
+
+<!-- lists:start -->
+
+## Environment variables
+
+| Key                                  | Type                 | Default    | Secret | Aliases                  |
+| ------------------------------------ | -------------------- | ---------- | ------ | ------------------------ |
+| `WIDECOLUMN_BIGTABLE_PROJECT_ID`     | text \| undefined    | (optional) |        | `GOOGLE_CLOUD_PROJECT`   |
+| `WIDECOLUMN_BIGTABLE_INSTANCE_ID`    | text                 | (required) |        |                          |
+| `WIDECOLUMN_BIGTABLE_APP_PROFILE_ID` | text \| undefined    | (optional) |        |                          |
+| `WIDECOLUMN_BIGTABLE_API_ENDPOINT`   | text \| undefined    | (optional) |        | `BIGTABLE_EMULATOR_HOST` |
+| `WIDECOLUMN_BIGTABLE_TIMEOUT_MS`     | integer \| undefined | (optional) |        |                          |
+
+Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
+
+## Errors
+
+The package defines no error classes.
+
+## Developer error codes
+
+The package defines no developer error codes.
+
+## Literals
+
+The package defines no literals.
+
+<!-- lists:end -->

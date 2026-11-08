@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { widecolumns } from '@leyyo/widecolumn';
-import { MemoryWidecolumnDatabase, widecolumnSuite } from '@leyyo/widecolumn/testing';
+import { WidecolumnMemory, widecolumnSuite } from '@leyyo/widecolumn/testing';
 
 describe('[6.1] the memory database', () => {
   afterEach(() => {
@@ -8,7 +8,7 @@ describe('[6.1] the memory database', () => {
   });
 
   it('[6.1.1] forgets its tables when it closes', async () => {
-    const db = MemoryWidecolumnDatabase.create('closing').memory({}).attach();
+    const db = WidecolumnMemory.create('closing').configure({}).attach();
     await db.connect();
     await db.createTable('t', ['f']);
     await db.put('t', 'k', { f: { q: 'v' } });
@@ -19,7 +19,7 @@ describe('[6.1] the memory database', () => {
   });
 
   it('[6.1.2] orders keys by their UTF-8 bytes', async () => {
-    const db = MemoryWidecolumnDatabase.create('order').memory({}).attach();
+    const db = WidecolumnMemory.create('order').configure({}).attach();
     await db.connect();
     await db.createTable('t', ['f']);
     // U+1F600 sorts before U+FF5E by UTF-16 code units, after it by UTF-8 bytes.
@@ -32,5 +32,5 @@ describe('[6.1] the memory database', () => {
 });
 
 widecolumnSuite(7, {
-  attach: (name) => MemoryWidecolumnDatabase.create(name).memory({}).attach(),
+  attach: (name) => WidecolumnMemory.create(name).configure({}).attach(),
 });

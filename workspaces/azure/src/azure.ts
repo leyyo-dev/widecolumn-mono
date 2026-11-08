@@ -1,6 +1,7 @@
+import { DeveloperError } from '@leyyo/core';
 import {
   WidecolumnAuthenticationError,
-  WidecolumnDatabase,
+  WidecolumnBase,
   WidecolumnDatabaseError,
   WidecolumnQueryError,
   WidecolumnQuotaError,
@@ -11,7 +12,7 @@ import {
   type WidecolumnRange,
   type WidecolumnRawCells,
   type WidecolumnRawRow,
-  type WidecolumnSetupOptions,
+  type WidecolumnSettings,
 } from '@leyyo/widecolumn';
 import {
   RestError,
@@ -22,41 +23,22 @@ import {
   type TableServiceClientOptions,
   type TransactionAction,
 } from '@azure/data-tables';
-import type { SASCredential, TokenCredential } from '@azure/core-auth';
+import {
+  WidecolumnAzureConfig,
+  type WidecolumnAzureConf,
+  type WidecolumnAzureOptions,
+} from './config/azure.config.ts';
 
 /**
- * The options of `.azure(...)`: the account by a connection string, or by its URL and a
- * credential; and the client options of `@azure/data-tables` as they are. For Azurite,
- * `clientOptions.allowInsecureConnection` is `true`.
+ * The setup of `WidecolumnAzure`: `.configure(...)`, `.native(...)` with the client options of
+ * `@azure/data-tables` (for Azurite, `allowInsecureConnection: true`), `.attach()`.
  */
-export type AzureTableOptions = (
-  | {
-      /** The connection string of the storage account or of Cosmos DB for Table. */
-      readonly connectionString: string;
-    }
-  | {
-      /** The table endpoint of the account: `https://<account>.table.core.windows.net`. */
-      readonly url: string;
-      /** The key, a SAS or a token of Microsoft Entra ID; none when the URL has a SAS. */
-      readonly credential?: NamedKeyCredential | SASCredential | TokenCredential;
-    }
-) & {
-  /** The client options of `@azure/data-tables`. */
-  readonly clientOptions?: TableServiceClientOptions;
-};
-
-/** Options an Azure Table setup collects, by setup method. */
-export interface AzureTableSetupOptions extends WidecolumnSetupOptions {
-  readonly azure?: AzureTableOptions;
-}
-
-/** The setup of `AzureTableDatabase`: `.widecolumn(...)`, `.azure(...)`, `.attach()`. */
-export class AzureTableSetup extends WidecolumnSetup<AzureTableDatabase, AzureTableSetupOptions> {
-  /** The account and how to log in; required. */
-  azure(options: AzureTableOptions): this {
-    return this.set('azure', options);
-  }
-}
+export class WidecolumnAzureSetup extends WidecolumnSetup<
+  WidecolumnAzure,
+  WidecolumnAzureOptions,
+  WidecolumnAzureConf,
+  TableServiceClientOptions
+> {}
 
 /** One cell as an entity. */
 interface CellEntity {
@@ -89,7 +71,8 @@ const FORBIDDEN = '/\\#?%';
 
 /**
  * Azure Table Storage and Azure Cosmos DB for Table on `@azure/data-tables`:
- * `AzureTableDatabase.create('profiles').azure({ connectionString }).attach()`. `native` is the
+ * `WidecolumnAzure.create().configure(WIDECOLUMN_AZURE_CONFIG).attach()` reads `WIDECOLUMN_AZURE_*`,
+ * `.configure({ connectionString })` takes the options. `native` is the
  * service client.
  *
  * A cell is an entity: the row key is its `PartitionKey`, `family:qualifier` its `RowKey` and its
@@ -98,35 +81,44 @@ const FORBIDDEN = '/\\#?%';
  * characters `/ \ # ?`, the control characters and `%` are escaped in keys as `%XX`, so a range
  * over them may sort differently. Tables have no families; they are not checked.
  */
-export class AzureTableDatabase extends WidecolumnDatabase<TableServiceClient> {
-  private readonly _options: AzureTableOptions;
-  private readonly _timeoutMs: number | undefined;
+export class WidecolumnAzure extends WidecolumnBase<
+  TableServiceClient,
+  WidecolumnAzureOptions,
+  WidecolumnAzureConf
+> {
+  private readonly _library: TableServiceClientOptions | undefined;
   private readonly _tables = new Map<string, TableClient>();
 
-  /** The setup of an Azure Table database. */
-  static create(name?: string): AzureTableSetup {
-    return new AzureTableSetup(name, (o, n) => new AzureTableDatabase(n, o), ['azure']);
+  /** The setup of an Azure Table connection. */
+  static create(name?: string): WidecolumnAzureSetup {
+    return new WidecolumnAzureSetup(
+      name,
+      (settings, n, library) => new WidecolumnAzure(n, settings, library),
+      WidecolumnAzureConfig,
+    );
   }
 
-  protected constructor(name: string | undefined, options: Readonly<AzureTableSetupOptions>) {
-    super('azure', name);
-    // attach() checks that .azure(...) was called.
-    this._options = options.azure ?? { connectionString: '' };
-    this._timeoutMs = options.widecolumn?.timeoutMs;
+  protected constructor(
+    name: string,
+    settings: WidecolumnSettings<WidecolumnAzureOptions, WidecolumnAzureConf>,
+    library: TableServiceClientOptions | undefined,
+  ) {
+    super('azure', name, settings, library);
+    this._library = library;
   }
 
+  /**
+   * Creates the service client from the connection string, or from the URL and its credential.
+   * @throws {DeveloperError} `leyyo.widecolumn.azure.missing-account` without either.
+   */
   protected async open(): Promise<TableServiceClient> {
-    const { clientOptions } = this._options;
+    const { connectionString, url, credential } = this._account();
     const client =
-      'connectionString' in this._options
-        ? TableServiceClient.fromConnectionString(this._options.connectionString, clientOptions)
-        : this._options.credential === undefined
-          ? new TableServiceClient(this._options.url, clientOptions)
-          : new TableServiceClient(
-              this._options.url,
-              this._options.credential as NamedKeyCredential,
-              clientOptions,
-            );
+      connectionString !== undefined
+        ? TableServiceClient.fromConnectionString(connectionString, this._library)
+        : credential === undefined
+          ? new TableServiceClient(url, this._library)
+          : new TableServiceClient(url, credential as NamedKeyCredential, this._library);
     await this.check(client);
     return client;
   }
@@ -239,18 +231,13 @@ export class AzureTableDatabase extends WidecolumnDatabase<TableServiceClient> {
     if (found !== undefined) {
       return found;
     }
-    const { clientOptions } = this._options;
+    const { connectionString, url, credential } = this._account();
     const client =
-      'connectionString' in this._options
-        ? TableClient.fromConnectionString(this._options.connectionString, table, clientOptions)
-        : this._options.credential === undefined
-          ? new TableClient(this._options.url, table, clientOptions)
-          : new TableClient(
-              this._options.url,
-              table,
-              this._options.credential as NamedKeyCredential,
-              clientOptions,
-            );
+      connectionString !== undefined
+        ? TableClient.fromConnectionString(connectionString, table, this._library)
+        : credential === undefined
+          ? new TableClient(url, table, this._library)
+          : new TableClient(url, table, credential as NamedKeyCredential, this._library);
     this._tables.set(table, client);
     return client;
   }
@@ -352,8 +339,32 @@ export class AzureTableDatabase extends WidecolumnDatabase<TableServiceClient> {
 
   /** The operation options: the timeout of the connection, when it has one. */
   private _operation(): { abortSignal?: AbortSignal } {
-    return this._timeoutMs === undefined
-      ? {}
-      : { abortSignal: AbortSignal.timeout(this._timeoutMs) };
+    const timeoutMs = this.timeoutMs;
+    return timeoutMs === undefined ? {} : { abortSignal: AbortSignal.timeout(timeoutMs) };
+  }
+
+  /**
+   * The account of the options: a connection string, or a URL with its credential.
+   * @throws {DeveloperError} `leyyo.widecolumn.azure.missing-account` without either.
+   */
+  private _account():
+    | { connectionString: string; url?: undefined; credential?: undefined }
+    | {
+        connectionString?: undefined;
+        url: string;
+        credential: WidecolumnAzureOptions['credential'];
+      } {
+    const { connectionString, url, credential } = this.resolved();
+    if (connectionString !== undefined && connectionString !== '') {
+      return { connectionString };
+    }
+    if (url === undefined || url === '') {
+      throw new DeveloperError(
+        'leyyo.widecolumn.azure.missing-account',
+        'An Azure Table connection needs a connection string or the URL of its account',
+        { database: this.name },
+      );
+    }
+    return { url, credential };
   }
 }

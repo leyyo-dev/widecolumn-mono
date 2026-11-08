@@ -1,11 +1,11 @@
 import { DeveloperError } from '@leyyo/core';
-import type { WidecolumnDatabase } from './database.ts';
+import { WIDECOLUMN_DEFAULT_NAME, type WidecolumnBase } from './base.ts';
 
 /**
  * A class of wide-column connections, abstract ones included. Only its prototype and name are needed, so
  * classes with a protected constructor (every driver) fit too.
  */
-export interface WidecolumnDatabaseClass<D extends WidecolumnDatabase> {
+export interface WidecolumnBaseClass<D extends WidecolumnBase> {
   /** The prototype every connection of the class has. */
   readonly prototype: D;
   /** The class name, for messages. */
@@ -15,39 +15,39 @@ export interface WidecolumnDatabaseClass<D extends WidecolumnDatabase> {
 /** The wide-column connections of the process, by name. */
 export interface WidecolumnPool {
   /**
-   * The connection of the name (`default` when none is given).
+   * The connection of the name (`main` when none is given).
    * @throws {DeveloperError} `leyyo.widecolumn.not-found` when there is none.
    */
-  get(name?: string): WidecolumnDatabase;
+  get(name?: string): WidecolumnBase;
   /**
-   * The connection of the name, typed by its class (`default` when no name is given).
+   * The connection of the name, typed by its class (`main` when no name is given).
    * @throws {DeveloperError} `leyyo.widecolumn.not-found` when there is none, `leyyo.widecolumn.wrong-class`
    * when it is of another class.
    */
-  get<D extends WidecolumnDatabase>(cls: WidecolumnDatabaseClass<D>, name?: string): D;
+  get<D extends WidecolumnBase>(cls: WidecolumnBaseClass<D>, name?: string): D;
   /** The connection of the name, or `undefined`. */
-  find(name?: string): WidecolumnDatabase | undefined;
+  find(name?: string): WidecolumnBase | undefined;
   /** Every connection, in the order they were attached. */
-  list(): WidecolumnDatabase[];
+  list(): WidecolumnBase[];
   /** Only for tests: forgets every connection and setup without closing them. */
   $testReset(): void;
 }
 
 /** The pool with the methods the package uses itself; not exported from the package. */
 export class WidecolumnPoolImpl implements WidecolumnPool {
-  private readonly _databases = new Map<string, WidecolumnDatabase>();
+  private readonly _databases = new Map<string, WidecolumnBase>();
   private readonly _pending = new Set<object>();
 
   /** The connection of the name. */
-  get(name?: string): WidecolumnDatabase;
+  get(name?: string): WidecolumnBase;
   /** The connection of the name, typed by its class. */
-  get<D extends WidecolumnDatabase>(cls: WidecolumnDatabaseClass<D>, name?: string): D;
-  get<D extends WidecolumnDatabase>(
-    clsOrName?: string | WidecolumnDatabaseClass<D>,
+  get<D extends WidecolumnBase>(cls: WidecolumnBaseClass<D>, name?: string): D;
+  get<D extends WidecolumnBase>(
+    clsOrName?: string | WidecolumnBaseClass<D>,
     name?: string,
-  ): WidecolumnDatabase | D {
+  ): WidecolumnBase | D {
     const cls = typeof clsOrName === 'string' ? undefined : clsOrName;
-    const given = (typeof clsOrName === 'string' ? clsOrName : name) ?? 'default';
+    const given = (typeof clsOrName === 'string' ? clsOrName : name) ?? WIDECOLUMN_DEFAULT_NAME;
     const found = this._databases.get(given);
     if (found === undefined) {
       throw new DeveloperError(
@@ -68,11 +68,11 @@ export class WidecolumnPoolImpl implements WidecolumnPool {
     return found;
   }
 
-  find(name = 'default'): WidecolumnDatabase | undefined {
+  find(name = WIDECOLUMN_DEFAULT_NAME): WidecolumnBase | undefined {
     return this._databases.get(name);
   }
 
-  list(): WidecolumnDatabase[] {
+  list(): WidecolumnBase[] {
     return [...this._databases.values()];
   }
 
@@ -86,11 +86,16 @@ export class WidecolumnPoolImpl implements WidecolumnPool {
     this._pending.add(setup);
   }
 
+  /** Forgets a setup that was built outside the pool (`WidecolumnSetup.$leyyo.build()`). */
+  untrack(setup: object): void {
+    this._pending.delete(setup);
+  }
+
   /**
    * Adds an attached connection.
    * @throws {DeveloperError} `leyyo.widecolumn.duplicate-name`.
    */
-  add(setup: object, database: WidecolumnDatabase): void {
+  add(setup: object, database: WidecolumnBase): void {
     this._pending.delete(setup);
     if (this._databases.has(database.name)) {
       throw new DeveloperError(
@@ -117,5 +122,5 @@ export class WidecolumnPoolImpl implements WidecolumnPool {
   }
 }
 
-/** The wide-column connections of the process: `widecolumns.get('profiles')`. */
+/** The wide-column connections of the process: `widecolumns.get('reports')`. */
 export const widecolumns: WidecolumnPool = new WidecolumnPoolImpl();

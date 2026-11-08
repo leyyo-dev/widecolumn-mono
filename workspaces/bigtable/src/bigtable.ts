@@ -1,6 +1,7 @@
+import { logger } from '@leyyo/core';
 import {
   WidecolumnAuthenticationError,
-  WidecolumnDatabase,
+  WidecolumnBase,
   WidecolumnQueryError,
   WidecolumnQuotaError,
   WidecolumnSetup,
@@ -10,32 +11,39 @@ import {
   type WidecolumnRange,
   type WidecolumnRawCells,
   type WidecolumnRawRow,
-  type WidecolumnSetupOptions,
+  type WidecolumnSettings,
 } from '@leyyo/widecolumn';
 import { Bigtable, type BigtableOptions, type Instance, type Row } from '@google-cloud/bigtable';
+import {
+  WidecolumnBigtableConfig,
+  type WidecolumnBigtableOptions,
+} from './config/bigtable.config.ts';
 
 /**
- * The options of `.bigtable(...)`: the client options of `@google-cloud/bigtable` as they are
- * (`projectId`, `credentials`, `keyFilename`, `appProfileId`, `apiEndpoint`, ...), and the
- * instance. For the emulator, `apiEndpoint` is its `host:port`.
+ * The library's own options of `.native(...)`: the client options of `@google-cloud/bigtable`
+ * (`credentials`, `keyFilename`, gRPC settings). The project, the app profile and the endpoint are
+ * the options'.
  */
-export type BigtableDatabaseOptions = BigtableOptions & {
-  /** The Bigtable instance the tables live in. */
-  readonly instanceId: string;
-};
+export type WidecolumnBigtableNative = Omit<
+  BigtableOptions,
+  'projectId' | 'appProfileId' | 'apiEndpoint'
+>;
 
-/** Options a Bigtable setup collects, by setup method. */
-export interface BigtableSetupOptions extends WidecolumnSetupOptions {
-  readonly bigtable?: BigtableDatabaseOptions;
-}
+/**
+ * The setup of `WidecolumnBigtable`: `.configure(...)`, `.native(...)` with the client options of
+ * `@google-cloud/bigtable`, `.attach()`.
+ */
+export class WidecolumnBigtableSetup extends WidecolumnSetup<
+  WidecolumnBigtable,
+  WidecolumnBigtableOptions,
+  WidecolumnBigtableOptions,
+  WidecolumnBigtableNative
+> {}
 
-/** The setup of `BigtableDatabase`: `.widecolumn(...)`, `.bigtable(...)`, `.attach()`. */
-export class BigtableSetup extends WidecolumnSetup<BigtableDatabase, BigtableSetupOptions> {
-  /** The project, the instance and how to log in; required. */
-  bigtable(options: BigtableDatabaseOptions): this {
-    return this.set('bigtable', options);
-  }
-}
+const log = logger.named('leyyo.widecolumn.bigtable');
+
+/** The keys of the client's options that the options of the connection set. */
+const OWN_KEYS = ['projectId', 'appProfileId', 'apiEndpoint'] as const;
 
 /** A filter of `@google-cloud/bigtable`, in its object form. */
 type Filter = Record<string, unknown> | Filter[];
@@ -64,29 +72,51 @@ const RE2_SYNTAX = /[\\^$.|?*+()[\]{}]/g;
 
 /**
  * Google Cloud Bigtable on `@google-cloud/bigtable`:
- * `BigtableDatabase.create('profiles').bigtable({ projectId, instanceId }).attach()`. `native` is
+ * `WidecolumnBigtable.create().configure(WIDECOLUMN_BIGTABLE_CONFIG).attach()` reads
+ * `WIDECOLUMN_BIGTABLE_*`, `.configure({ projectId, instanceId })` takes the options. `native` is
  * the instance. Families keep one version of a cell (the garbage collection rule of
  * `createTable`), and reads take the latest one. A `put` is one atomic mutation of the row.
  */
-export class BigtableDatabase extends WidecolumnDatabase<Instance> {
-  private readonly _options: BigtableDatabaseOptions;
-  private readonly _gax: { timeout: number } | undefined;
+export class WidecolumnBigtable extends WidecolumnBase<Instance, WidecolumnBigtableOptions> {
+  private readonly _library: WidecolumnBigtableNative;
 
-  /** The setup of a Bigtable database. */
-  static create(name?: string): BigtableSetup {
-    return new BigtableSetup(name, (o, n) => new BigtableDatabase(n, o), ['bigtable']);
+  /** The setup of a Bigtable connection. */
+  static create(name?: string): WidecolumnBigtableSetup {
+    return new WidecolumnBigtableSetup(
+      name,
+      (settings, n, library) => new WidecolumnBigtable(n, settings, library),
+      WidecolumnBigtableConfig,
+    );
   }
 
-  protected constructor(name: string | undefined, options: Readonly<BigtableSetupOptions>) {
-    super('bigtable', name);
-    // attach() checks that .bigtable(...) was called.
-    this._options = options.bigtable ?? { instanceId: '' };
-    const timeoutMs = options.widecolumn?.timeoutMs;
-    this._gax = timeoutMs === undefined ? undefined : { timeout: timeoutMs };
+  protected constructor(
+    name: string,
+    settings: WidecolumnSettings<WidecolumnBigtableOptions, WidecolumnBigtableOptions>,
+    library: WidecolumnBigtableNative | undefined,
+  ) {
+    super('bigtable', name, settings, library);
+    this._library = library ?? {};
+  }
+
+  /** The call options of every request: the timeout of the options. */
+  private get _gax(): { timeout: number } | undefined {
+    const timeoutMs = this.timeoutMs;
+    return timeoutMs === undefined ? undefined : { timeout: timeoutMs };
   }
 
   protected async open(): Promise<Instance> {
-    const { instanceId, ...client } = this._options;
+    const { projectId, instanceId, appProfileId, apiEndpoint } = this.resolved();
+    for (const key of OWN_KEYS) {
+      if ((this._library as BigtableOptions)[key] !== undefined) {
+        log.warn(`${key} of .native(...) is overridden by the options`, { database: this.name });
+      }
+    }
+    const client: BigtableOptions = {
+      ...this._library,
+      ...(projectId === undefined ? {} : { projectId }),
+      ...(appProfileId === undefined ? {} : { appProfileId }),
+      ...(apiEndpoint === undefined ? {} : { apiEndpoint }),
+    };
     const instance = new Bigtable(client).instance(instanceId);
     try {
       await this.check(instance);

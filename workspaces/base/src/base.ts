@@ -1,4 +1,4 @@
-import { BaseError, DeveloperError } from '@leyyo/core';
+import { BaseError, DeveloperError, sourceSettings, type SourceSettings } from '@leyyo/core';
 import {
   WidecolumnAuthenticationError,
   WidecolumnDatabaseError,
@@ -77,6 +77,32 @@ export type WidecolumnRawRow = WidecolumnRow<Uint8Array>;
 /** The cells of one row as drivers get them: the values as bytes. */
 export type WidecolumnRawCells = ReadonlyMap<string, ReadonlyMap<string, Uint8Array>>;
 
+/** The name of a wide-column connection created without one. */
+export const WIDECOLUMN_DEFAULT_NAME = 'main';
+
+/** The options every driver shares; a driver's options extend them. */
+export interface WidecolumnOptions {
+  /** How long one operation may take; the driver stops waiting after that. No limit when missing. */
+  readonly timeoutMs?: number | undefined;
+}
+
+/**
+ * Where a connection takes its settings from, given by its setup: the options themselves, or the
+ * config section to read them from at bootstrap (`SourceSettings` of `@leyyo/core`).
+ */
+export type WidecolumnSettings<O extends object, C extends object> = SourceSettings<O, C>;
+
+/**
+ * What only the packages of leyyo use of a connection (`nam.1.6`).
+ * @internal
+ */
+export interface WidecolumnBaseLeyyo<O> {
+  /** The options of the connection, read from its config on the first call (after the load). */
+  options(): O;
+  /** What `.native(...)` gave the driver; `undefined` without it. */
+  readonly library: unknown;
+}
+
 /** The rows of a scan when no limit is given. */
 const DEFAULT_LIMIT = 100;
 
@@ -99,19 +125,32 @@ const decoder = new TextDecoder();
  * in column families. Drivers extend it; the lifecycle opens it at bootstrap and closes it at
  * shutdown.
  */
-export abstract class WidecolumnDatabase<N = unknown> {
+export abstract class WidecolumnBase<
+  N = unknown,
+  O extends WidecolumnOptions = WidecolumnOptions,
+  C extends object = O,
+> {
   /** The name of the connection, unique among the wide-column connections of the process. */
   readonly name: string;
   /** The driver, e.g. `cassandra`. */
   readonly tech: string;
+  private readonly _widecolumnSettings: WidecolumnSettings<O, C>;
+  private readonly _widecolumnLibrary: unknown;
+  private _widecolumnResolved: O | undefined;
+  private _widecolumnLeyyo: WidecolumnBaseLeyyo<O> | undefined;
   private _native: N | undefined;
 
   /**
-   * Takes the driver and the name.
+   * Takes the driver, the name, where the settings come from and what `.native(...)` gave.
    * @throws {DeveloperError} `leyyo.widecolumn.invalid-name`.
    */
-  protected constructor(tech: string, name: string | undefined) {
-    const given = name ?? 'default';
+  protected constructor(
+    tech: string,
+    name: string | undefined,
+    settings: WidecolumnSettings<O, C>,
+    library?: unknown,
+  ) {
+    const given = name ?? WIDECOLUMN_DEFAULT_NAME;
     if (!NAME.test(given)) {
       throw new DeveloperError(
         'leyyo.widecolumn.invalid-name',
@@ -121,6 +160,49 @@ export abstract class WidecolumnDatabase<N = unknown> {
     }
     this.tech = tech;
     this.name = given;
+    this._widecolumnSettings = settings;
+    this._widecolumnLibrary = library;
+  }
+
+  /**
+   * The view of the connection for the packages of leyyo.
+   * @internal
+   */
+  get $leyyo(): WidecolumnBaseLeyyo<O> {
+    this._widecolumnLeyyo ??= {
+      options: () => this.resolved(),
+      library: this._widecolumnLibrary,
+    };
+    return this._widecolumnLeyyo;
+  }
+
+  /**
+   * The options, resolved once: those given in code, or the values of the config, read after the
+   * config is loaded. Drivers read them when they open, never in their constructor.
+   * @throws {ConfigLoadError}, {DeveloperError} `leyyo.widecolumn.wrong-config`.
+   */
+  protected resolved(): O {
+    if (this._widecolumnResolved === undefined) {
+      const read = sourceSettings.read(this._widecolumnSettings, {
+        area: 'widecolumn',
+        name: this.name,
+      });
+      this._widecolumnResolved = 'options' in read ? read.options : this.toOptions(read.config);
+    }
+    return this._widecolumnResolved;
+  }
+
+  /**
+   * The options of a config: the config itself by default, since the config class implements the
+   * options interface (`C` = `O`). A driver whose config differs (`dsr.3.5`) turns it here.
+   */
+  protected toOptions(values: C): O {
+    return values as unknown as O;
+  }
+
+  /** How long one operation may take, from the options; no limit when missing. */
+  protected get timeoutMs(): number | undefined {
+    return this.resolved().timeoutMs;
   }
 
   /**
@@ -131,12 +213,12 @@ export abstract class WidecolumnDatabase<N = unknown> {
 
   /**
    * The client of the driver's library, for what Leyyo does not offer.
-   * @throws {DeveloperError} `leyyo.widecolumn.not-connected` before `connect`.
+   * @throws {DeveloperError} `leyyo.widecolumn.not-open` before `connect`.
    */
   get native(): N {
     if (this._native === undefined) {
       throw new DeveloperError(
-        'leyyo.widecolumn.not-connected',
+        'leyyo.widecolumn.not-open',
         'The native client exists once the connection is open',
         { database: this.name },
       );
@@ -150,13 +232,16 @@ export abstract class WidecolumnDatabase<N = unknown> {
   }
 
   /**
-   * Opens the connection; the lifecycle calls it at bootstrap. Does nothing when it is open.
+   * Opens the connection; the lifecycle calls it at bootstrap, after the config is loaded. Does
+   * nothing when it is open.
    * @throws {WidecolumnUnavailableError} and the other error classes, mapped from the library's error.
    */
   async connect(): Promise<void> {
     if (this._native !== undefined) {
       return;
     }
+    // A missing or wrong config is the config's error, never one of the database.
+    this.resolved();
     await this._measureOperation('connect', async () => {
       try {
         this._native = await this.open();

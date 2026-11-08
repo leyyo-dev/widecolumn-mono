@@ -40,11 +40,17 @@ DataStax Astra too. Applications import the library from here (`cassandra`) and 
 themselves.
 
 ```ts
-import { CassandraDatabase } from '@leyyo/widecolumn-cassandra';
+import { WIDECOLUMN_CASSANDRA_CONFIG, WidecolumnCassandra } from '@leyyo/widecolumn-cassandra';
 
-const profiles = CassandraDatabase.create('profiles')
-  .widecolumn({ timeoutMs: 5_000 })
-  .cassandra({ contactPoints: ['cassandra:9042'], localDataCenter: 'dc1', keyspace: 'app' })
+WidecolumnCassandra.create().configure(WIDECOLUMN_CASSANDRA_CONFIG).attach(); // WIDECOLUMN_CASSANDRA_*
+const profiles = WidecolumnCassandra.create('profiles')
+  .configure({
+    contactPoints: ['cassandra:9042'],
+    localDataCenter: 'dc1',
+    keyspace: 'app',
+    timeoutMs: 5_000,
+  })
+  .native({ sslOptions: { rejectUnauthorized: true } }) // cassandra-driver's own options; optional
   .attach();
 
 await profiles.createTable('users', ['profile']);
@@ -59,3 +65,36 @@ is refused (`hasScan` is `false`), and families are not checked. The application
 reached with `execute(cql, params?)`, prepared, with `?` and an array or `:name` and an object.
 The keyspace is required and must exist. `timeoutMs` is the driver's `readTimeout`. `native` is
 the cassandra-driver `Client`.
+
+<!-- lists:start -->
+
+## Environment variables
+
+| Key                                      | Type                 | Default    | Secret | Aliases |
+| ---------------------------------------- | -------------------- | ---------- | ------ | ------- |
+| `WIDECOLUMN_CASSANDRA_CONTACT_POINTS`    | List<text>           | (required) |        |         |
+| `WIDECOLUMN_CASSANDRA_LOCAL_DATA_CENTER` | text                 | (required) |        |         |
+| `WIDECOLUMN_CASSANDRA_KEYSPACE`          | text                 | (required) |        |         |
+| `WIDECOLUMN_CASSANDRA_USER`              | text \| undefined    | (optional) |        |         |
+| `WIDECOLUMN_CASSANDRA_PASSWORD`          | text \| undefined    | (optional) | secret |         |
+| `WIDECOLUMN_CASSANDRA_TIMEOUT_MS`        | integer \| undefined | (optional) |        |         |
+
+Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
+
+## Errors
+
+The package defines no error classes.
+
+## Developer error codes
+
+The codes of the `DeveloperError`s the package throws: a mistake in the code or its setup, never a runtime failure.
+
+| Code                                          | Message                                                      |
+| --------------------------------------------- | ------------------------------------------------------------ |
+| `leyyo.widecolumn.cassandra.missing-keyspace` | A Cassandra connection needs the keyspace its tables live in |
+
+## Literals
+
+The package defines no literals.
+
+<!-- lists:end -->

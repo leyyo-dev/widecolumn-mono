@@ -1,7 +1,7 @@
 import { BaseError } from '@leyyo/core';
 import {
   WidecolumnAuthenticationError,
-  WidecolumnDatabase,
+  WidecolumnBase,
   WidecolumnDatabaseError,
   WidecolumnQueryError,
   WidecolumnQuotaError,
@@ -12,43 +12,21 @@ import {
   type WidecolumnRange,
   type WidecolumnRawCells,
   type WidecolumnRawRow,
-  type WidecolumnSetupOptions,
+  type WidecolumnSettings,
 } from '@leyyo/widecolumn';
+import { HttpClient, HttpClientNetworkError, HttpClientTimeoutError } from '@leyyo/http';
 import {
-  HttpClient,
-  HttpClientNetworkError,
-  HttpClientTimeoutError,
-  type BasicAuthProvider,
-  type BasicCredentials,
-  type TokenProvider,
-} from '@leyyo/http';
+  WidecolumnHbaseConfig,
+  type WidecolumnHbaseConf,
+  type WidecolumnHbaseOptions,
+} from './config/hbase.config.ts';
 
-/** The options of `.hbase(...)`. */
-export interface HbaseOptions {
-  /** The address of the HBase REST server: `http://hbase-rest:8080`. */
-  readonly url: string;
-  /** The namespace of the tables; `default` when missing. */
-  readonly namespace?: string;
-  /** Gives the bearer token of every request, when the server takes one; or `basicAuth`. */
-  readonly tokenProvider?: TokenProvider;
-  /** The user and password of Basic auth, or a function that gives them; or `tokenProvider`. */
-  readonly basicAuth?: BasicCredentials | BasicAuthProvider;
-  /** Headers of every request; never `Authorization`. */
-  readonly headers?: Readonly<Record<string, string>>;
-}
-
-/** Options an HBase setup collects, by setup method. */
-export interface HbaseSetupOptions extends WidecolumnSetupOptions {
-  readonly hbase?: HbaseOptions;
-}
-
-/** The setup of `HbaseDatabase`: `.widecolumn(...)`, `.hbase(...)`, `.attach()`. */
-export class HbaseSetup extends WidecolumnSetup<HbaseDatabase, HbaseSetupOptions> {
-  /** Where the REST server is and how to reach it; required. */
-  hbase(options: HbaseOptions): this {
-    return this.set('hbase', options);
-  }
-}
+/** The setup of `WidecolumnHbase`: `.configure(...)`, `.attach()`. */
+export class WidecolumnHbaseSetup extends WidecolumnSetup<
+  WidecolumnHbase,
+  WidecolumnHbaseOptions,
+  WidecolumnHbaseConf
+> {}
 
 /** A cell of the REST server's JSON: column and value in Base64. */
 interface HbaseCell {
@@ -100,35 +78,44 @@ const JSON_HEADERS = { Accept: 'application/json', 'Content-Type': 'application/
 
 /**
  * Apache HBase over its REST server (Stargate), through the `HttpClient` of `@leyyo/http`:
- * `HbaseDatabase.create('profiles').hbase({ url }).attach()`. The application attaches an
+ * `WidecolumnHbase.create().configure(WIDECOLUMN_HBASE_CONFIG).attach()` reads `WIDECOLUMN_HBASE_*`,
+ * `.configure({ url })` takes the options. The application attaches an
  * http-client provider (`@leyyo/http-axios`). Families keep one version of a cell (the schema of
  * `createTable`); a `put` is one atomic mutation of the row.
  */
-export class HbaseDatabase extends WidecolumnDatabase<HttpClient> {
-  private readonly _options: HbaseOptions;
-  private readonly _timeoutMs: number | undefined;
-
-  /** The setup of an HBase database. */
-  static create(name?: string): HbaseSetup {
-    return new HbaseSetup(name, (o, n) => new HbaseDatabase(n, o), ['hbase']);
+export class WidecolumnHbase extends WidecolumnBase<
+  HttpClient,
+  WidecolumnHbaseOptions,
+  WidecolumnHbaseConf
+> {
+  /** The setup of an HBase connection. */
+  static create(name?: string): WidecolumnHbaseSetup {
+    return new WidecolumnHbaseSetup(
+      name,
+      (settings, n) => new WidecolumnHbase(n, settings),
+      WidecolumnHbaseConfig,
+    );
   }
 
-  protected constructor(name: string | undefined, options: Readonly<HbaseSetupOptions>) {
-    super('hbase', name);
-    // attach() checks that .hbase(...) was called.
-    this._options = options.hbase ?? { url: '' };
-    this._timeoutMs = options.widecolumn?.timeoutMs;
+  protected constructor(
+    name: string,
+    settings: WidecolumnSettings<WidecolumnHbaseOptions, WidecolumnHbaseConf>,
+  ) {
+    super('hbase', name, settings);
   }
 
   protected async open(): Promise<HttpClient> {
-    const { url, tokenProvider, basicAuth, headers } = this._options;
+    const { url, tokenProvider, headers, user, password, basicAuth: given } = this.resolved();
+    const basicAuth =
+      given ?? (user === undefined ? undefined : { user, password: password ?? '' });
+    const timeoutMs = this.timeoutMs;
     const client = new HttpClient({
       baseUrl: url,
       // A third party: no correlation id, no baggage, credentials only when they are given.
       shouldSendCorrelationId: false,
       shouldPropagate: false,
       shouldSendToken: tokenProvider !== undefined || basicAuth !== undefined,
-      ...(this._timeoutMs === undefined ? {} : { timeoutMs: this._timeoutMs }),
+      ...(timeoutMs === undefined ? {} : { timeoutMs }),
       ...(tokenProvider === undefined ? {} : { tokenProvider }),
       ...(basicAuth === undefined ? {} : { basicAuth }),
       ...(headers === undefined ? {} : { headers }),
@@ -305,7 +292,7 @@ export class HbaseDatabase extends WidecolumnDatabase<HttpClient> {
 
   /** A table name with its namespace, when the connection has one. */
   private _qualified(table: string): string {
-    const { namespace } = this._options;
+    const { namespace } = this.resolved();
     return namespace === undefined || namespace === 'default' ? table : `${namespace}:${table}`;
   }
 

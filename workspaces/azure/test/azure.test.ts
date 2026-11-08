@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { config, DeveloperError, envSource } from '@leyyo/core';
 import {
   WidecolumnAuthenticationError,
   WidecolumnDatabaseError,
@@ -8,12 +9,12 @@ import {
   widecolumns,
 } from '@leyyo/widecolumn';
 import { widecolumnSuite } from '@leyyo/widecolumn/testing';
-import { AzureTableDatabase, azureTables } from '@leyyo/widecolumn-azure';
+import { WIDECOLUMN_AZURE_CONFIG, WidecolumnAzure, azureTables } from '@leyyo/widecolumn-azure';
 
-// The server tests run when AZURE_TABLES_URL is set: a connection string, e.g. Azurite's
+// The server tests run when WIDECOLUMN_AZURE_CONNECTION_STRING is set, e.g. Azurite's
 // `UseDevelopmentStorage=true` or one with `TableEndpoint=http://localhost:10002/devstoreaccount1`;
 // skipped otherwise.
-const connectionString = process.env['AZURE_TABLES_URL'];
+const connectionString = process.env['WIDECOLUMN_AZURE_CONNECTION_STRING'];
 
 afterEach(() => {
   widecolumns.$testReset();
@@ -22,11 +23,9 @@ afterEach(() => {
 describe.skipIf(connectionString === undefined)('[2] Azure Table Storage', () => {
   widecolumnSuite(2, {
     attach: (name) =>
-      AzureTableDatabase.create(name)
-        .azure({
-          connectionString: connectionString ?? '',
-          clientOptions: { allowInsecureConnection: true },
-        })
+      WidecolumnAzure.create(name)
+        .configure({ connectionString: connectionString ?? '' })
+        .native({ allowInsecureConnection: true })
         .attach(),
     gaps: { '5.2': 'Azure tables have no column families; the table keeps any family' },
   });
@@ -35,11 +34,9 @@ describe.skipIf(connectionString === undefined)('[2] Azure Table Storage', () =>
     '[2.7.1] writes and deletes more cells than one transaction takes',
     { timeout: 60_000 },
     async () => {
-      const db = AzureTableDatabase.create('large')
-        .azure({
-          connectionString: connectionString ?? '',
-          clientOptions: { allowInsecureConnection: true },
-        })
+      const db = WidecolumnAzure.create('large')
+        .configure({ connectionString: connectionString ?? '' })
+        .native({ allowInsecureConnection: true })
         .attach();
       await db.connect();
       const table = `leyyolarge${String(process.pid)}`;
@@ -60,8 +57,8 @@ describe.skipIf(connectionString === undefined)('[2] Azure Table Storage', () =>
 
 describe('[3.1] Azure Table Storage without a server', () => {
   it('[3.1.1] maps the statuses of the service', () => {
-    const db = AzureTableDatabase.create('errors')
-      .azure({ connectionString: 'UseDevelopmentStorage=true' })
+    const db = WidecolumnAzure.create('errors')
+      .configure({ connectionString: 'UseDevelopmentStorage=true' })
       .attach();
     const cases: [number | undefined, unknown][] = [
       [400, WidecolumnQueryError],
@@ -81,5 +78,33 @@ describe('[3.1] Azure Table Storage without a server', () => {
     }
     const aborted = Object.assign(new Error('aborted'), { name: 'AbortError' });
     expect(db.mapError(aborted)).toBeInstanceOf(WidecolumnUnavailableError);
+  });
+});
+
+describe('[3.2] config', () => {
+  afterEach(() => {
+    config.$testReset();
+    vi.unstubAllEnvs();
+  });
+
+  it('[3.2.1] the main connection reads WIDECOLUMN_AZURE_*, another name its own keys', () => {
+    vi.stubEnv('WIDECOLUMN_AZURE_CONNECTION_STRING', 'UseDevelopmentStorage=true');
+    vi.stubEnv('WIDECOLUMN_AZURE_TIMEOUT_MS', '4000');
+    vi.stubEnv('WIDECOLUMN_AZURE_EVENTS_URL', 'https://acme.table.core.windows.net/?sv=x');
+    const main = WidecolumnAzure.create().configure(WIDECOLUMN_AZURE_CONFIG).attach();
+    const events = WidecolumnAzure.create('events').configure(WIDECOLUMN_AZURE_CONFIG).attach();
+    config.load({ sources: [envSource()] });
+    expect(main.$leyyo.options()).toMatchObject({
+      connectionString: 'UseDevelopmentStorage=true',
+      timeoutMs: 4000,
+    });
+    expect(events.$leyyo.options()).toMatchObject({
+      url: 'https://acme.table.core.windows.net/?sv=x',
+    });
+  });
+
+  it('[3.2.2] a connection string or a URL is required', async () => {
+    const db = WidecolumnAzure.create('nothing').configure({}).attach();
+    await expect(db.connect()).rejects.toThrow(DeveloperError);
   });
 });

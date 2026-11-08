@@ -27,10 +27,14 @@ The code rules of leyyo/common-mono's `CONTRIBUTING.md` apply here as they are: 
 every export, `.ts` extensions in relative imports, `import type`, full strictness, no `any`,
 standard TC39 decorators, `@leyyo/core` imported first.
 
-- Wide-column databases are not providers (`prv.6.1`): a driver extends `WidecolumnDatabase`, its
-  setup `WidecolumnSetup`; `.attach()` adds the connection to the pool (`widecolumns.get(name)`,
-  `@InjectWidecolumn`), and `WidecolumnHost` opens and closes them with the lifecycle.
-- A driver's own setup method (`.cassandra(...)`, `.bigtable(...)`) is required.
+- Wide-column databases are data sources (the leyyo `dsr` rule), not providers (`prv.6.1`): a
+  driver `Widecolumn{Driver}` extends `WidecolumnBase`, its setup `WidecolumnSetup`
+  (`.configure(...)`, `.native(...)`, `.attach()`); its config `Widecolumn{Driver}Config`
+  (`WIDECOLUMN_{DRIVER}_*`) is on demand. `.attach()` adds the connection to the pool
+  (`widecolumns.get(name)`, `main` by default, `@InjectWidecolumn`), and `WidecolumnHost` opens
+  and closes them with the lifecycle.
+- A driver reads its options (`this.resolved()`, `this.timeoutMs`) when it opens, never in its
+  constructor: a config is read at bootstrap, after the load.
 - A driver implements the row methods (`readRow`, `writeRow`, `removeRow`, `scanRows`), the table
   methods (`makeTable`, `removeTable`) and `check` for `ping`; the base checks the arguments,
   encodes and decodes the values and filters the cells. It maps the errors of its library to the
@@ -52,21 +56,16 @@ standard TC39 decorators, `@leyyo/core` imported first.
 - Vitest; tests live in each package's `test/` folder as `*.test.ts`, with hierarchical ids.
 - Test runs are quiet: console output shows only for failing tests.
 - Every driver runs the shared suite of `@leyyo/widecolumn/testing` (`widecolumnSuite`). The
-  memory database and HBase (on a fake REST server) run it always; the others when their address
-  is set, and are skipped otherwise:
-  | Variable                                | Value                                                                                             |
-  | --------------------------------------- | ------------------------------------------------------------------------------------------------- |
-  | `CASSANDRA_URL`                         | `cassandra://user:password@host:9042/keyspace?dc=datacenter1`; the keyspace is created            |
-  | `BIGTABLE_EMULATOR_URL`                 | `localhost:8086`, the emulator; any project and instance                                          |
-  | `BIGTABLE_PROJECT`, `BIGTABLE_INSTANCE` | Bigtable itself, with Application Default Credentials                                             |
-  | `HBASE_URL`                             | the REST server, `http://host:8080`                                                               |
-  | `AZURE_TABLES_URL`                      | a connection string; for Azurite one with `TableEndpoint=http://localhost:10002/devstoreaccount1` |
-- A local run, in throwaway containers (ScyllaDB needs far less memory than Cassandra):
-  `docker run -d --rm -p 19042:9042 scylladb/scylla:6.2 --smp 1 --memory 400M --overprovisioned 1 --developer-mode 1`,
-  `docker run -d --rm -p 18086:8086 gcr.io/google.com/cloudsdktool/google-cloud-cli:emulators gcloud beta emulators bigtable start --host-port=0.0.0.0:8086`,
-  `docker run -d --rm -p 10002:10002 mcr.microsoft.com/azure-storage/azurite azurite-table --tableHost 0.0.0.0 --loose`
-  and `docker run -d --rm --platform linux/amd64 -p 18095:8080 dajobe/hbase`, then
-  `CASSANDRA_URL=cassandra://localhost:19042/leyyo BIGTABLE_EMULATOR_URL=localhost:18086 HBASE_URL=http://localhost:18095 AZURE_TABLES_URL='<Azurite connection string>' npm test`.
+  memory database (`WidecolumnMemory`) and HBase (on a fake REST server) run it always; the others
+  when their own keys are set (`dsr.7.1`), and are skipped otherwise. Their values are in the
+  "Env" blocks of the Docker catalog:
+  | Keys                                                                                                     | Local container        |
+  | -------------------------------------------------------------------------------------------------------- | ---------------------- |
+  | `WIDECOLUMN_CASSANDRA_CONTACT_POINTS`, `_LOCAL_DATA_CENTER`, `_KEYSPACE` (created), `_USER`, `_PASSWORD` | `my-scylla`            |
+  | `WIDECOLUMN_BIGTABLE_API_ENDPOINT`, `_PROJECT_ID`, `_INSTANCE_ID`                                        | `my-bigtable-emulator` |
+  | `WIDECOLUMN_BIGTABLE_PROJECT_ID`, `_INSTANCE_ID` without an endpoint: Bigtable itself, with ADC          | none                   |
+  | `WIDECOLUMN_HBASE_URL`, `_NAMESPACE`, `_USER`, `_PASSWORD`                                               | `my-hbase` (amd64)     |
+  | `WIDECOLUMN_AZURE_CONNECTION_STRING`                                                                     | `my-azurite`           |
 
 ## Before committing
 

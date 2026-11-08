@@ -30,17 +30,16 @@ the same setup, the same row methods and the same errors, and puts them into the
 
 ```ts
 import { Injectable } from '@leyyo/core';
-import { InjectWidecolumn, type WidecolumnDatabase } from '@leyyo/widecolumn';
-import { BigtableDatabase } from '@leyyo/widecolumn-bigtable';
+import { InjectWidecolumn, type WidecolumnBase } from '@leyyo/widecolumn';
+import { WIDECOLUMN_BIGTABLE_CONFIG, WidecolumnBigtable } from '@leyyo/widecolumn-bigtable';
 
-BigtableDatabase.create('profiles')
-  .widecolumn({ timeoutMs: 5_000 }) // the same for every driver; optional
-  .bigtable({ projectId, instanceId }) // the driver's own options; required
+WidecolumnBigtable.create('profiles') // `main` without a name
+  .configure(WIDECOLUMN_BIGTABLE_CONFIG) // WIDECOLUMN_BIGTABLE_PROFILES_*, or the options themselves
   .attach(); // opens at bootstrap, closes at shutdown
 
 @Injectable()
 class ProfileService {
-  @InjectWidecolumn('profiles') accessor db!: WidecolumnDatabase;
+  @InjectWidecolumn('profiles') accessor db!: WidecolumnBase;
 
   async rename(userId: string, name: string): Promise<void> {
     await this.db.put('users', userId, { profile: { name } });
@@ -52,6 +51,10 @@ class ProfileService {
   }
 }
 ```
+
+Every driver follows the leyyo `dsr` rule: `.configure(...)` takes the options (`timeoutMs` and
+the driver's own) or the driver's config, read at bootstrap; `.native(...)` takes the library's own
+options. A config is on demand: importing a driver makes no key required.
 
 | Member                                                     | What it does                                                                |
 | ---------------------------------------------------------- | --------------------------------------------------------------------------- |
@@ -90,10 +93,58 @@ The memory database of the base (the leyyo rule `prv.6.8`) keeps tables in memor
 the UTF-8 bytes of their keys like Bigtable and HBase, and refuses an unknown table or family:
 
 ```ts
-import { MemoryWidecolumnDatabase } from '@leyyo/widecolumn/testing';
+import { WidecolumnMemory } from '@leyyo/widecolumn/testing';
 
-MemoryWidecolumnDatabase.create('profiles').memory({}).attach();
+WidecolumnMemory.create('profiles').configure({}).attach();
 ```
 
 `@leyyo/widecolumn/testing` also has `widecolumnSuite`, the tests every driver passes; it runs
 against the memory database on every test run.
+
+<!-- lists:start -->
+
+## Environment variables
+
+None: the package reads no environment variable.
+
+## Errors
+
+The error classes the package defines.
+
+| Error                           | Extends                   | Message                                                                               |
+| ------------------------------- | ------------------------- | ------------------------------------------------------------------------------------- |
+| `WidecolumnAuthenticationError` | `ServiceUnavailableError` | Wide-column database {{database}} refused the credentials ({{op}})                    |
+| `WidecolumnDatabaseError`       | `BaseError`               | Wide-column database {{database}} failed ({{op}})                                     |
+| `WidecolumnQueryError`          | `BaseError`               | Wide-column database {{database}} could not run the operation ({{op}})                |
+| `WidecolumnQuotaError`          | `TooManyRequestsError`    | Wide-column database {{database}} refused the operation: a limit was reached ({{op}}) |
+| `WidecolumnUnavailableError`    | `ServiceUnavailableError` | Wide-column database {{database}} is unavailable ({{op}})                             |
+
+## Developer error codes
+
+The codes of the `DeveloperError`s the package throws: a mistake in the code or its setup, never a runtime failure.
+
+| Code                                 | Message                                                                          |
+| ------------------------------------ | -------------------------------------------------------------------------------- |
+| `leyyo.widecolumn.attached`          | This wide-column setup is already attached; create a new one                     |
+| `leyyo.widecolumn.duplicate-name`    | A wide-column connection of this name is already attached                        |
+| `leyyo.widecolumn.invalid-column`    | A column is a family (`profile`) or a family and a qualifier (`profile:name`)    |
+| `leyyo.widecolumn.invalid-family`    | A wide-column table needs at least one column family                             |
+| `leyyo.widecolumn.invalid-key`       | A row key is not empty                                                           |
+| `leyyo.widecolumn.invalid-limit`     | The limit of a scan is a positive integer                                        |
+| `leyyo.widecolumn.invalid-name`      | A wide-column connection name is kebab-case                                      |
+| `leyyo.widecolumn.invalid-qualifier` | A qualifier is not empty                                                         |
+| `leyyo.widecolumn.invalid-range`     | A scan takes a prefix or a range of keys, not both                               |
+| `leyyo.widecolumn.invalid-table`     | A table needs a name                                                             |
+| `leyyo.widecolumn.missing-options`   | A wide-column setup needs .configure(...) before .attach()                       |
+| `leyyo.widecolumn.no-scan`           | This wide-column database keeps no key order; read rows by key or through native |
+| `leyyo.widecolumn.not-attached`      | A wide-column setup was created but never attached                               |
+| `leyyo.widecolumn.not-found`         | No wide-column connection of this name                                           |
+| `leyyo.widecolumn.not-open`          | The native client exists once the connection is open                             |
+| `leyyo.widecolumn.repeated-option`   | .${method}() can be called once on a wide-column setup                           |
+| `leyyo.widecolumn.wrong-class`       | The wide-column connection of this name is of another class                      |
+
+## Literals
+
+The package defines no literals.
+
+<!-- lists:end -->

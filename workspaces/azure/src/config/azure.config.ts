@@ -1,0 +1,44 @@
+import { Config, Field, Secret } from '@leyyo/core';
+import type { NamedKeyCredential } from '@azure/data-tables';
+import type { SASCredential, TokenCredential } from '@azure/core-auth';
+import type { WidecolumnOptions } from '@leyyo/widecolumn';
+
+/** The FQN of `WidecolumnAzureConfig`, its token in `.configure(...)`. */
+export const WIDECOLUMN_AZURE_CONFIG = 'leyyo.widecolumn.azure.WidecolumnAzureConfig';
+
+/**
+ * The options of an Azure Table connection, as its config carries them: a connection string, or
+ * the table endpoint whose credential only the options give (`WidecolumnAzureOptions`).
+ */
+export interface WidecolumnAzureConf extends WidecolumnOptions {
+  /** The connection string of the storage account or of Cosmos DB for Table. */
+  readonly connectionString?: string | undefined;
+  /**
+   * The table endpoint of the account, `https://<account>.table.core.windows.net`, instead of a
+   * connection string: with a SAS in it, or with `credential`.
+   */
+  readonly url?: string | undefined;
+}
+
+/** The options of an Azure Table connection: those of the config and a credential object. */
+export interface WidecolumnAzureOptions extends WidecolumnAzureConf {
+  /** The credential of `url`: the account key, a SAS or a token of Microsoft Entra ID. */
+  readonly credential?: NamedKeyCredential | SASCredential | TokenCredential | undefined;
+}
+
+/**
+ * The config of an Azure Table connection, `WIDECOLUMN_AZURE_*`, read only when a connection uses
+ * it (`.configure(WIDECOLUMN_AZURE_CONFIG)`). The Azure library reads no environment variable of
+ * its own, and the connection string is a secret, so there are no aliases. A credential object
+ * cannot come from the environment: with the config, the connection uses a connection string or a
+ * URL with a SAS.
+ */
+@Config(WIDECOLUMN_AZURE_CONFIG, { prefix: 'WIDECOLUMN_AZURE', onDemand: true })
+export class WidecolumnAzureConfig implements WidecolumnAzureConf {
+  /** `WIDECOLUMN_AZURE_CONNECTION_STRING`: the connection string of the account. */
+  @Field('text | undefined') @Secret() connectionString: string | undefined;
+  /** `WIDECOLUMN_AZURE_URL`: the table endpoint, instead of a connection string. */
+  @Field('text | undefined') @Secret() url: string | undefined;
+  /** `WIDECOLUMN_AZURE_TIMEOUT_MS`: how long one operation may take; no limit when missing. */
+  @Field('integer | undefined') timeoutMs: number | undefined;
+}

@@ -1,5 +1,5 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { provider } from '@leyyo/core';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { config, envSource, provider } from '@leyyo/core';
 import {
   WidecolumnAuthenticationError,
   WidecolumnDatabaseError,
@@ -10,12 +10,14 @@ import {
 } from '@leyyo/widecolumn';
 import { widecolumnSuite } from '@leyyo/widecolumn/testing';
 import { AxiosProvider } from '@leyyo/http-axios';
-import { HbaseDatabase } from '@leyyo/widecolumn-hbase';
+import { WIDECOLUMN_HBASE_CONFIG, WidecolumnHbase } from '@leyyo/widecolumn-hbase';
 import { FakeHbaseServer } from './fake-server.ts';
 
-// The server tests run when HBASE_URL is set (the REST server, http://host:8080); skipped
-// otherwise. Without it the shared suite runs against a fake REST server in memory.
-const url = process.env['HBASE_URL'];
+// The server tests run when WIDECOLUMN_HBASE_URL is set (the REST server, http://host:8080), with
+// _NAMESPACE, _USER and _PASSWORD as the server needs; skipped otherwise. Without it the shared
+// suite runs against a fake REST server in memory.
+const url = process.env['WIDECOLUMN_HBASE_URL'];
+const env = (key: string): string | undefined => process.env[`WIDECOLUMN_HBASE_${key}`];
 
 describe.skipIf(url === undefined)('[2] HBase server', () => {
   beforeAll(() => {
@@ -28,8 +30,13 @@ describe.skipIf(url === undefined)('[2] HBase server', () => {
 
   widecolumnSuite(2, {
     attach: (name) =>
-      HbaseDatabase.create(name)
-        .hbase({ url: url ?? '' })
+      WidecolumnHbase.create(name)
+        .configure({
+          url: url ?? '',
+          namespace: env('NAMESPACE'),
+          user: env('USER'),
+          password: env('PASSWORD'),
+        })
         .attach(),
   });
 });
@@ -46,13 +53,13 @@ describe.skipIf(url !== undefined)('[3] HBase on a fake REST server', () => {
   });
 
   widecolumnSuite(3, {
-    attach: (name) => HbaseDatabase.create(name).hbase({ url: 'http://hbase:8080' }).attach(),
+    attach: (name) => WidecolumnHbase.create(name).configure({ url: 'http://hbase:8080' }).attach(),
   });
 
   describe('[3.7] requests', () => {
     it('[3.7.1] sends keys and columns encoded, values in Base64, and no correlation id', async () => {
-      const db = HbaseDatabase.create('requests')
-        .hbase({ url: 'http://hbase:8080', namespace: 'app' })
+      const db = WidecolumnHbase.create('requests')
+        .configure({ url: 'http://hbase:8080', namespace: 'app' })
         .attach();
       await db.connect();
       await db.createTable('t', ['f']);
@@ -80,7 +87,7 @@ describe.skipIf(url !== undefined)('[3] HBase on a fake REST server', () => {
     });
 
     it('[3.7.2] maps the exceptions named in the answer, then the HTTP status', async () => {
-      const db = HbaseDatabase.create('errors').hbase({ url: 'http://hbase:8080' }).attach();
+      const db = WidecolumnHbase.create('errors').configure({ url: 'http://hbase:8080' }).attach();
       await db.connect();
       const cases: [number, string, unknown][] = [
         [
@@ -99,6 +106,47 @@ describe.skipIf(url !== undefined)('[3] HBase on a fake REST server', () => {
         await expect(db.ping(), text).rejects.toThrow(cls);
       }
       widecolumns.$testReset();
+    });
+
+    it('[3.7.3] the user and the password of the options go as Basic auth', async () => {
+      const db = WidecolumnHbase.create('basic')
+        .configure({ url: 'http://hbase:8080', user: 'ada', password: 'secret' })
+        .attach();
+      await db.connect();
+      const headers = Object.entries(server.sent.at(-1)?.headers ?? {});
+      const auth = headers.find(([k]) => k.toLowerCase() === 'authorization')?.[1];
+      expect(auth).toBe(`Basic ${Buffer.from('ada:secret').toString('base64')}`);
+      widecolumns.$testReset();
+    });
+  });
+});
+
+describe('[4.1] config', () => {
+  afterEach(() => {
+    widecolumns.$testReset();
+    config.$testReset();
+    vi.unstubAllEnvs();
+  });
+
+  it('[4.1.1] the main connection reads WIDECOLUMN_HBASE_*, another name its own keys', () => {
+    vi.stubEnv('WIDECOLUMN_HBASE_URL', 'http://hbase:8080');
+    vi.stubEnv('WIDECOLUMN_HBASE_NAMESPACE', 'app');
+    vi.stubEnv('WIDECOLUMN_HBASE_TIMEOUT_MS', '2000');
+    vi.stubEnv('WIDECOLUMN_HBASE_EVENTS_URL', 'http://events:8080');
+    vi.stubEnv('WIDECOLUMN_HBASE_EVENTS_USER', 'ada');
+    vi.stubEnv('WIDECOLUMN_HBASE_EVENTS_PASSWORD', 'secret');
+    const main = WidecolumnHbase.create().configure(WIDECOLUMN_HBASE_CONFIG).attach();
+    const events = WidecolumnHbase.create('events').configure(WIDECOLUMN_HBASE_CONFIG).attach();
+    config.load({ sources: [envSource()] });
+    expect(main.$leyyo.options()).toMatchObject({
+      url: 'http://hbase:8080',
+      namespace: 'app',
+      timeoutMs: 2000,
+    });
+    expect(events.$leyyo.options()).toMatchObject({
+      url: 'http://events:8080',
+      user: 'ada',
+      password: 'secret',
     });
   });
 });

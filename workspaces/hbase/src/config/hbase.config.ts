@@ -1,0 +1,54 @@
+import { Config, Field, Secret } from '@leyyo/core';
+import type { BasicAuthProvider, BasicCredentials, TokenProvider } from '@leyyo/http';
+import type { WidecolumnOptions } from '@leyyo/widecolumn';
+
+/** The FQN of `WidecolumnHbaseConfig`, its token in `.configure(...)`. */
+export const WIDECOLUMN_HBASE_CONFIG = 'leyyo.widecolumn.hbase.WidecolumnHbaseConfig';
+
+/**
+ * The options of an HBase connection as its config carries them: the REST server, the namespace
+ * and the user of Basic auth. A token, credentials read late and headers only the options give
+ * (`WidecolumnHbaseOptions`).
+ */
+export interface WidecolumnHbaseConf extends WidecolumnOptions {
+  /** The address of the HBase REST server: `http://hbase-rest:8080`. */
+  readonly url: string;
+  /** The namespace of the tables; `default` when missing. */
+  readonly namespace?: string | undefined;
+  /** The user of Basic auth; none when missing. */
+  readonly user?: string | undefined;
+  /** The password of Basic auth. */
+  readonly password?: string | undefined;
+}
+
+/** The options of an HBase connection: those of the config, and what only code can give. */
+export interface WidecolumnHbaseOptions extends WidecolumnHbaseConf {
+  /** Gives the bearer token of every request, when the server takes one; not with Basic auth. */
+  readonly tokenProvider?: TokenProvider | undefined;
+  /**
+   * The credentials of Basic auth, or a function that gives them for every request; instead of
+   * `user` and `password`, and it wins over them.
+   */
+  readonly basicAuth?: BasicCredentials | BasicAuthProvider | undefined;
+  /** Headers of every request; never `Authorization`. */
+  readonly headers?: Readonly<Record<string, string>> | undefined;
+}
+
+/**
+ * The config of an HBase connection, `WIDECOLUMN_HBASE_*`, read only when a connection uses it
+ * (`.configure(WIDECOLUMN_HBASE_CONFIG)`). The REST server has no client library reading the
+ * environment, so there are no aliases.
+ */
+@Config(WIDECOLUMN_HBASE_CONFIG, { prefix: 'WIDECOLUMN_HBASE', onDemand: true })
+export class WidecolumnHbaseConfig implements WidecolumnHbaseConf {
+  /** `WIDECOLUMN_HBASE_URL`: the address of the REST server. */
+  @Field('text') url!: string;
+  /** `WIDECOLUMN_HBASE_NAMESPACE`: the namespace of the tables; `default` when missing. */
+  @Field('text | undefined') namespace: string | undefined;
+  /** `WIDECOLUMN_HBASE_USER`: the user of Basic auth; none when missing. */
+  @Field('text | undefined') user: string | undefined;
+  /** `WIDECOLUMN_HBASE_PASSWORD`: the password of Basic auth. */
+  @Field('text | undefined') @Secret() password: string | undefined;
+  /** `WIDECOLUMN_HBASE_TIMEOUT_MS`: how long one request may take; the provider's when missing. */
+  @Field('integer | undefined') timeoutMs: number | undefined;
+}

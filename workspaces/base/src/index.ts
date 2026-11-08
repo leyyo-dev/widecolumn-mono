@@ -1,7 +1,11 @@
 import './guard.ts';
 
 export {
-  WidecolumnDatabase,
+  WIDECOLUMN_DEFAULT_NAME,
+  WidecolumnBase,
+  type WidecolumnBaseLeyyo,
+  type WidecolumnOptions,
+  type WidecolumnSettings,
   type WidecolumnCells,
   type WidecolumnColumn,
   type WidecolumnDecode,
@@ -12,7 +16,7 @@ export {
   type WidecolumnRow,
   type WidecolumnScanOptions,
   type WidecolumnValue,
-} from './database.ts';
+} from './base.ts';
 export {
   WidecolumnAuthenticationError,
   WidecolumnDatabaseError,
@@ -30,10 +34,5 @@ export {
   type WidecolumnOperation,
 } from './metrics.ts';
 export { InjectWidecolumn } from './inject.ts';
-export { widecolumns, type WidecolumnDatabaseClass, type WidecolumnPool } from './pool.ts';
-export {
-  WidecolumnSetup,
-  type WidecolumnFactory,
-  type WidecolumnOptions,
-  type WidecolumnSetupOptions,
-} from './setup.ts';
+export { widecolumns, type WidecolumnBaseClass, type WidecolumnPool } from './pool.ts';
+export { WidecolumnSetup, type WidecolumnFactory, type WidecolumnSetupLeyyo } from './setup.ts';

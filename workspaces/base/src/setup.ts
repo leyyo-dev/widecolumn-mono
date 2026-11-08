@@ -1,110 +1,159 @@
-import { attachGuard, DeveloperError } from '@leyyo/core';
-import type { WidecolumnDatabase } from './database.ts';
+import {
+  attachGuard,
+  DeveloperError,
+  sourceSettings,
+  type ConfigClass,
+  type ConfigRef,
+} from '@leyyo/core';
+import { WIDECOLUMN_DEFAULT_NAME, type WidecolumnBase, type WidecolumnSettings } from './base.ts';
 import { widecolumns, type WidecolumnPoolImpl } from './pool.ts';
 
 // The pool with the methods the package uses itself.
 const databasePool = widecolumns as WidecolumnPoolImpl;
 
-/** The options of `.widecolumn(...)`, the same for every driver. */
-export interface WidecolumnOptions {
-  /** How long one operation may take; the driver stops waiting after that. */
-  readonly timeoutMs?: number;
-}
-
-/** Options a setup collects, by setup method; a driver adds its own methods'. */
-export interface WidecolumnSetupOptions {
-  /** The options of `.widecolumn(...)`. */
-  readonly widecolumn?: WidecolumnOptions;
-}
-
-/** Creates the connection from the collected options; a driver passes a closure over its constructor. */
-export type WidecolumnFactory<D extends WidecolumnDatabase, O extends WidecolumnSetupOptions> = (
-  options: Readonly<O>,
-  name: string | undefined,
+/** Creates a wide-column connection from where its settings come from, its name and `.native(...)`. */
+export type WidecolumnFactory<D extends WidecolumnBase, O extends object, C extends object, L> = (
+  settings: WidecolumnSettings<O, C>,
+  name: string,
+  native: L | undefined,
 ) => D;
 
 /**
- * The setup of a wide-column connection: `.widecolumn(...)`, the driver's own method, `.attach()`.
- * Exactly one of the driver's own methods is required. Each method is called at most once; a
- * setup is attached once, and one never attached stops the start.
+ * What only the packages of leyyo use of a setup (`nam.1.6`).
+ * @internal
  */
-export class WidecolumnSetup<D extends WidecolumnDatabase, O extends WidecolumnSetupOptions> {
-  private readonly _name: string | undefined;
-  private readonly _create: WidecolumnFactory<D, O>;
-  private readonly _required: readonly (keyof O & string)[];
-  private readonly _options: Partial<O> = {};
+export interface WidecolumnSetupLeyyo<D extends WidecolumnBase> {
+  /**
+   * Creates the connection without adding it to the pool, for a package that owns it: no
+   * `attachGuard`, no name in `widecolumns`; the package opens and closes it.
+   * @throws {DeveloperError} `leyyo.widecolumn.missing-options`, `leyyo.widecolumn.no-config`,
+   * `leyyo.widecolumn.attached`.
+   */
+  build(): D;
+}
+
+/**
+ * The setup of a wide-column connection: `.configure(...)` (required), `.native(...)` (optional), `.attach()`.
+ * Each method is called at most once; a setup is attached once, and one never attached stops the
+ * start. `L` is the type of the library's own options.
+ */
+export class WidecolumnSetup<
+  D extends WidecolumnBase,
+  O extends object,
+  C extends object = O,
+  L = never,
+> {
+  private readonly _name: string;
+  private readonly _create: WidecolumnFactory<D, O, C, L>;
+  private readonly _own: ConfigClass<C> | undefined;
+  private _given: { readonly value: O | ConfigRef<C> } | undefined;
+  private _native: { readonly value: L } | undefined;
   private _isUsed = false;
+  private _leyyo: WidecolumnSetupLeyyo<D> | undefined;
 
   /**
-   * Takes the name given to `create`, how the connection is made and the driver's methods of
-   * which exactly one must be called (`['cassandra']`).
+   * Takes the name given to `create`, how the connection is made and the driver's own config class
+   * (none for a driver without one).
    */
   constructor(
     name: string | undefined,
-    create: WidecolumnFactory<D, O>,
-    required: readonly (keyof O & string)[],
+    create: WidecolumnFactory<D, O, C, L>,
+    own: ConfigClass<C> | undefined,
   ) {
-    this._name = name;
+    this._name = name ?? WIDECOLUMN_DEFAULT_NAME;
     this._create = create;
-    this._required = required;
+    this._own = own;
     databasePool.track(this);
   }
 
   /**
-   * The Leyyo options, the same for every driver; optional.
+   * The settings of the connection: its options (`{ contactPoints, localDataCenter, keyspace }`), or its config, read
+   * at bootstrap from the environment and the config files: the FQN token (`WIDECOLUMN_CASSANDRA_CONFIG`),
+   * the config class, or an arrow returning it. A connection named other than `main` reads
+   * `<PREFIX>_<NAME>_*` (`WIDECOLUMN_CASSANDRA_PROFILES_KEYSPACE`).
    * @throws {DeveloperError} `leyyo.widecolumn.repeated-option`, `leyyo.widecolumn.attached`.
    */
-  widecolumn(options: WidecolumnOptions): this {
-    return this.set('widecolumn', options);
+  configure(value: O | ConfigRef<C>): this {
+    this._assertOpen();
+    this._assertOnce(this._given, 'configure');
+    this._given = { value };
+    return this;
+  }
+
+  /**
+   * The library's own options, which no environment variable carries (TLS objects, credential objects,
+   * timeouts of the client). Leyyo's own settings win over them; the driver says which.
+   * @throws {DeveloperError} `leyyo.widecolumn.repeated-option`, `leyyo.widecolumn.attached`.
+   */
+  native(options: L): this {
+    this._assertOpen();
+    this._assertOnce(this._native, 'native');
+    this._native = { value: options };
+    return this;
   }
 
   /**
    * Creates the connection and adds it to the pool; it opens at bootstrap.
    * @throws {DeveloperError} `leyyo.core.pool.attach-in-construction`,
-   * `leyyo.core.pool.attach-from-package` (`attachGuard`), `leyyo.widecolumn.missing-options`
-   * without one of the driver's methods, `leyyo.widecolumn.conflicting-options` with more than one,
-   * `leyyo.widecolumn.attached`, `leyyo.widecolumn.duplicate-name` and the checks of the connection.
+   * `leyyo.core.pool.attach-from-package` (`attachGuard`), `leyyo.widecolumn.missing-options` without
+   * `.configure(...)`, `leyyo.widecolumn.no-config`, `leyyo.widecolumn.attached`,
+   * `leyyo.widecolumn.duplicate-name` and the checks of the connection.
    */
   attach(): D {
     this._assertOpen();
-    const name = this._name ?? 'default';
-    attachGuard.check({ kind: 'wide-column connection', name, owner: '@leyyo/widecolumn' });
-    const given = this._required.filter((k) => Object.hasOwn(this._options, k));
-    if (given.length === 0) {
-      throw new DeveloperError(
-        'leyyo.widecolumn.missing-options',
-        'A wide-column setup needs the method of its driver before .attach()',
-        { name, methods: this._required },
-      );
-    }
-    if (given.length > 1) {
-      throw new DeveloperError(
-        'leyyo.widecolumn.conflicting-options',
-        'A wide-column setup takes only one of the methods of its driver',
-        { name, methods: given },
-      );
-    }
-    this._isUsed = true;
-    const database = this._create(this._options as O, this._name);
+    attachGuard.check({
+      kind: 'wide-column connection',
+      name: this._name,
+      owner: '@leyyo/widecolumn',
+    });
+    const database = this._build();
     databasePool.add(this, database);
     return database;
   }
 
   /**
-   * Stores the options of one setup method.
-   * @throws {DeveloperError} `leyyo.widecolumn.repeated-option`, `leyyo.widecolumn.attached`.
+   * The view of the setup for the packages of leyyo.
+   * @internal
    */
-  protected set<K extends keyof O>(key: K, value: O[K]): this {
-    this._assertOpen();
-    if (Object.hasOwn(this._options, key)) {
+  get $leyyo(): WidecolumnSetupLeyyo<D> {
+    this._leyyo ??= {
+      build: () => {
+        this._assertOpen();
+        const database = this._build();
+        databasePool.untrack(this);
+        return database;
+      },
+    };
+    return this._leyyo;
+  }
+
+  /** Creates the connection from what the setup was given. */
+  private _build(): D {
+    if (this._given === undefined) {
       throw new DeveloperError(
-        'leyyo.widecolumn.repeated-option',
-        `.${String(key)}() can be called once on a wide-column setup`,
-        { method: String(key) },
+        'leyyo.widecolumn.missing-options',
+        'A wide-column setup needs .configure(...) before .attach()',
+        { name: this._name, method: 'configure' },
       );
     }
-    this._options[key] = value;
-    return this;
+    this._isUsed = true;
+    const settings = sourceSettings.of(
+      this._given.value,
+      this._own,
+      { area: 'widecolumn', name: this._name },
+      WIDECOLUMN_DEFAULT_NAME,
+    );
+    return this._create(settings, this._name, this._native?.value);
+  }
+
+  private _assertOnce(value: unknown, method: string): void {
+    if (value !== undefined) {
+      throw new DeveloperError(
+        'leyyo.widecolumn.repeated-option',
+        `.${method}() can be called once on a wide-column setup`,
+        { method },
+      );
+    }
   }
 
   private _assertOpen(): void {

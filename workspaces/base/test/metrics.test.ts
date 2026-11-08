@@ -18,7 +18,7 @@ describe('[7.1] metrics', () => {
     const service = new MetricsService();
     widecolumnMetrics.attach(service);
     widecolumnMetrics.attach(service);
-    const db = FakeDatabase.create('main').fake({}).attach();
+    const db = FakeDatabase.create('main').configure({}).attach();
     await db.connect();
     await db.createTable('people', ['profile']);
     await db.put('people', 'user-42', { profile: { name: 'Ada' } });
@@ -57,7 +57,7 @@ describe('[7.1] metrics', () => {
   });
 
   it('[7.1.2] nothing is measured before the metrics are attached', async () => {
-    const db = FakeDatabase.create('quiet').fake({}).attach();
+    const db = FakeDatabase.create('quiet').configure({}).attach();
     await db.connect();
     await db.ping();
     config.load({ sources: [{ name: 'test', keys: () => [], get: () => undefined }] });

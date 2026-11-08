@@ -37,10 +37,10 @@ Cosmos DB for Table too. Applications import the library from here (`azureTables
 install it themselves.
 
 ```ts
-import { AzureTableDatabase } from '@leyyo/widecolumn-azure';
+import { WIDECOLUMN_AZURE_CONFIG, WidecolumnAzure } from '@leyyo/widecolumn-azure';
 
-const carts = AzureTableDatabase.create('carts').azure({ connectionString }).attach();
-// or .azure({ url: 'https://acme.table.core.windows.net', credential })
+const carts = WidecolumnAzure.create('carts').configure(WIDECOLUMN_AZURE_CONFIG).attach(); // WIDECOLUMN_AZURE_CARTS_*
+// or .configure({ connectionString }), or .configure({ url: 'https://acme.table.core.windows.net', credential })
 
 await carts.put('carts', 'user-1', { items: { 'sku-42': '2' } });
 ```
@@ -50,4 +50,36 @@ its `value` property (64 KiB at most). Rows sort by `PartitionKey`, so `scan` wo
 to 100 cells is one transaction of the partition, a larger one several. `/ \ # ?`, the control
 characters and `%` are escaped in keys as `%XX`, so a range over them may sort differently. Tables
 have no families; they are not checked. `timeoutMs` is an abort signal on every call. `native` is
-the `TableServiceClient`. For Azurite, pass `clientOptions: { allowInsecureConnection: true }`.
+the `TableServiceClient`. For Azurite, pass `.native({ allowInsecureConnection: true })`; `.native(...)` takes the client
+options of `@azure/data-tables`. A credential object only code gives; the config has a connection
+string or a URL with a SAS.
+
+<!-- lists:start -->
+
+## Environment variables
+
+| Key                                  | Type                 | Default    | Secret | Aliases |
+| ------------------------------------ | -------------------- | ---------- | ------ | ------- |
+| `WIDECOLUMN_AZURE_CONNECTION_STRING` | text \| undefined    | (optional) | secret |         |
+| `WIDECOLUMN_AZURE_URL`               | text \| undefined    | (optional) | secret |         |
+| `WIDECOLUMN_AZURE_TIMEOUT_MS`        | integer \| undefined | (optional) |        |         |
+
+Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
+
+## Errors
+
+The package defines no error classes.
+
+## Developer error codes
+
+The codes of the `DeveloperError`s the package throws: a mistake in the code or its setup, never a runtime failure.
+
+| Code                                     | Message                                                                       |
+| ---------------------------------------- | ----------------------------------------------------------------------------- |
+| `leyyo.widecolumn.azure.missing-account` | An Azure Table connection needs a connection string or the URL of its account |
+
+## Literals
+
+The package defines no literals.
+
+<!-- lists:end -->

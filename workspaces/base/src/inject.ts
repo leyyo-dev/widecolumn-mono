@@ -1,10 +1,10 @@
 import { builtin, registry } from '@leyyo/core';
-import type { WidecolumnDatabase } from './database.ts';
-import { widecolumns, type WidecolumnDatabaseClass } from './pool.ts';
+import type { WidecolumnBase } from './base.ts';
+import { widecolumns, type WidecolumnBaseClass } from './pool.ts';
 
 /** What `@InjectWidecolumn` was given. */
 interface InjectWidecolumnOptions {
-  readonly cls?: WidecolumnDatabaseClass<WidecolumnDatabase>;
+  readonly cls?: WidecolumnBaseClass<WidecolumnBase>;
   readonly name?: string;
 }
 
@@ -15,7 +15,7 @@ const injectWidecolumnDef = builtin('leyyo.widecolumn.InjectWidecolumn', () =>
     category: 'di',
     tags: ['widecolumn'],
     replace: ({ cls, name }) => ({
-      get: (): WidecolumnDatabase =>
+      get: (): WidecolumnBase =>
         cls === undefined ? widecolumns.get(name) : widecolumns.get(cls, name),
     }),
   }),
@@ -29,13 +29,13 @@ type WidecolumnAccessorDecorator<T> = <This>(
 
 /**
  * Injects a wide-column connection of the pool, read on every access, so the order of setup and
- * bootstrap does not matter: `@InjectWidecolumn('profiles') accessor db!: WidecolumnDatabase`, typed with
- * `@InjectWidecolumn(CassandraDatabase, 'profiles') accessor cs!: CassandraDatabase`. Without a name it is
- * `default`; a missing connection, or one of another class, throws on access.
+ * bootstrap does not matter: `@InjectWidecolumn('profiles') accessor db!: WidecolumnBase`, typed with
+ * `@InjectWidecolumn(WidecolumnCassandra, 'profiles') accessor cs!: WidecolumnCassandra`. Without a name it is
+ * `main`; a missing connection, or one of another class, throws on access.
  */
 export const InjectWidecolumn = injectWidecolumnDef.factory(
-  <D extends WidecolumnDatabase = WidecolumnDatabase>(
-    clsOrName?: WidecolumnDatabaseClass<D> | string,
+  <D extends WidecolumnBase = WidecolumnBase>(
+    clsOrName?: WidecolumnBaseClass<D> | string,
     name?: string,
   ): WidecolumnAccessorDecorator<D> => {
     const options: InjectWidecolumnOptions =

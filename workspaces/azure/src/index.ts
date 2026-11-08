@@ -1,9 +1,10 @@
 import './guard.ts';
 
+export { WidecolumnAzure, WidecolumnAzureSetup } from './azure.ts';
 export {
-  AzureTableDatabase,
-  AzureTableSetup,
-  type AzureTableOptions,
-  type AzureTableSetupOptions,
-} from './azure.ts';
+  WIDECOLUMN_AZURE_CONFIG,
+  WidecolumnAzureConfig,
+  type WidecolumnAzureConf,
+  type WidecolumnAzureOptions,
+} from './config/azure.config.ts';
 export * as azureTables from '@azure/data-tables';

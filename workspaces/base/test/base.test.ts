@@ -8,7 +8,7 @@ import {
   WidecolumnQuotaError,
   WidecolumnUnavailableError,
   widecolumns,
-  type WidecolumnDatabase,
+  type WidecolumnBase,
 } from '@leyyo/widecolumn';
 import { FakeDatabase, FakeLibraryError, OtherDatabase } from './fake.ts';
 
@@ -38,7 +38,7 @@ async function codeOfAsync(promise: Promise<unknown>): Promise<string | undefine
 
 /** An open fake connection. */
 async function opened(name?: string): Promise<FakeDatabase> {
-  const db = FakeDatabase.create(name).fake({}).attach();
+  const db = FakeDatabase.create(name).configure({}).attach();
   await db.connect();
   return db;
 }
@@ -50,13 +50,15 @@ afterEach(() => {
 });
 
 describe('[3.1] pool', () => {
-  it('[3.1.1] finds an attached connection by its name, `default` without one', () => {
-    const main = FakeDatabase.create('main').fake({}).attach();
-    const unnamed = FakeDatabase.create().fake({}).attach();
+  it('[3.1.1] finds an attached connection by its name, `main` without one', () => {
+    const main = FakeDatabase.create().configure({}).attach();
+    const profiles = FakeDatabase.create('profiles').configure({}).attach();
+    expect(main.name).toBe('main');
     expect(widecolumns.get('main')).toBe(main);
-    expect(widecolumns.get()).toBe(unnamed);
+    expect(widecolumns.get()).toBe(main);
+    expect(widecolumns.get('profiles')).toBe(profiles);
     expect(widecolumns.find('other')).toBeUndefined();
-    expect(widecolumns.list()).toEqual([main, unnamed]);
+    expect(widecolumns.list()).toEqual([main, profiles]);
   });
 
   it('[3.1.2] get throws for a missing name', () => {
@@ -64,7 +66,7 @@ describe('[3.1] pool', () => {
   });
 
   it('[3.1.3] gets a connection typed by its class, and checks the class', () => {
-    const main = FakeDatabase.create('main').fake({}).attach();
+    const main = FakeDatabase.create('main').configure({}).attach();
     expect(widecolumns.get(FakeDatabase, 'main')).toBe(main);
     expect(codeOf(() => widecolumns.get(OtherDatabase, 'main'))).toBe(
       'leyyo.widecolumn.wrong-class',
@@ -72,8 +74,8 @@ describe('[3.1] pool', () => {
   });
 
   it('[3.1.4] refuses a second connection of the same name', () => {
-    FakeDatabase.create('main').fake({}).attach();
-    expect(codeOf(() => FakeDatabase.create('main').fake({}).attach())).toBe(
+    FakeDatabase.create('main').configure({}).attach();
+    expect(codeOf(() => FakeDatabase.create('main').configure({}).attach())).toBe(
       'leyyo.widecolumn.duplicate-name',
     );
   });
@@ -81,33 +83,31 @@ describe('[3.1] pool', () => {
 
 describe('[3.2] setup', () => {
   it('[3.2.1] a setup is attached once', () => {
-    const setup = FakeDatabase.create('a').fake({});
+    const setup = FakeDatabase.create('a').configure({});
     setup.attach();
     expect(codeOf(() => setup.attach())).toBe('leyyo.widecolumn.attached');
   });
 
   it('[3.2.2] each method is called once', () => {
-    expect(codeOf(() => FakeDatabase.create('a').fake({}).fake({}))).toBe(
+    expect(codeOf(() => FakeDatabase.create('a').configure({}).configure({}))).toBe(
       'leyyo.widecolumn.repeated-option',
     );
-    expect(codeOf(() => FakeDatabase.create('b').widecolumn({}).widecolumn({}))).toBe(
+    expect(codeOf(() => FakeDatabase.create('b').native({}).native({}))).toBe(
       'leyyo.widecolumn.repeated-option',
     );
   });
 
-  it("[3.2.3] exactly one of the driver's methods is required", () => {
-    expect(codeOf(() => FakeDatabase.create('a').widecolumn({}).attach())).toBe(
+  it('[3.2.3] .configure(...) is required; the options are read when the connection opens', async () => {
+    expect(codeOf(() => FakeDatabase.create('a').native({}).attach())).toBe(
       'leyyo.widecolumn.missing-options',
     );
-    expect(codeOf(() => FakeDatabase.create('b').fake({}).other({}).attach())).toBe(
-      'leyyo.widecolumn.conflicting-options',
-    );
-    const db = FakeDatabase.create('c').other({}).widecolumn({ timeoutMs: 5 }).attach();
-    expect(db.options).toEqual({ other: {}, widecolumn: { timeoutMs: 5 } });
+    const db = FakeDatabase.create('c').configure({ timeoutMs: 5 }).attach();
+    await db.connect();
+    expect(db.options).toEqual({ timeoutMs: 5 });
   });
 
   it('[3.2.4] a name is kebab-case', () => {
-    expect(codeOf(() => FakeDatabase.create('Main').fake({}).attach())).toBe(
+    expect(codeOf(() => FakeDatabase.create('Main').configure({}).attach())).toBe(
       'leyyo.widecolumn.invalid-name',
     );
   });
@@ -115,8 +115,8 @@ describe('[3.2] setup', () => {
 
 describe('[3.3] host', () => {
   it('[3.3.1] opens every connection at bootstrap and closes them at shutdown', async () => {
-    const one = FakeDatabase.create('one').fake({}).attach();
-    const two = FakeDatabase.create('two').fake({}).attach();
+    const one = FakeDatabase.create('one').configure({}).attach();
+    const two = FakeDatabase.create('two').configure({}).attach();
     const host = new WidecolumnHost();
     await host.connect();
     expect([one.isConnected, two.isConnected]).toEqual([true, true]);
@@ -132,7 +132,7 @@ describe('[3.3] host', () => {
   });
 
   it('[3.3.3] a connection that cannot open stops the bootstrap with a mapped error', async () => {
-    const db = FakeDatabase.create('broken').fake({}).attach();
+    const db = FakeDatabase.create('broken').configure({}).attach();
     db.failOpen = new FakeLibraryError('other', 'refused');
     const error = await errorOf(new WidecolumnHost().connect());
     expect(error).toBeInstanceOf(WidecolumnDatabaseError);
@@ -252,14 +252,14 @@ describe('[3.5] rows', () => {
   });
 
   it('[3.5.6] runs nothing before connect', async () => {
-    const db = FakeDatabase.create().fake({}).attach();
+    const db = FakeDatabase.create().configure({}).attach();
     await expect(db.find('t', 'k')).rejects.toThrow(WidecolumnUnavailableError);
     await expect(db.put('t', 'k', { f: { q: 'v' } })).rejects.toThrow(WidecolumnUnavailableError);
     await expect(db.delete('t', 'k')).rejects.toThrow(WidecolumnUnavailableError);
     await expect(db.scan('t')).rejects.toThrow(WidecolumnUnavailableError);
     await expect(db.createTable('t', ['f'])).rejects.toThrow(WidecolumnUnavailableError);
     await expect(db.dropTable('t')).rejects.toThrow(WidecolumnUnavailableError);
-    expect(codeOf(() => db.native)).toBe('leyyo.widecolumn.not-connected');
+    expect(codeOf(() => db.native)).toBe('leyyo.widecolumn.not-open');
   });
 });
 
@@ -306,7 +306,7 @@ describe('[3.6] scan', () => {
   });
 
   it('[3.6.4] a database without key order refuses scan', async () => {
-    const db = FakeDatabase.create().fake({ hasScan: false }).attach();
+    const db = FakeDatabase.create().configure({}).native({ hasScan: false }).attach();
     await db.connect();
     expect(await codeOfAsync(db.scan('t'))).toBe('leyyo.widecolumn.no-scan');
   });
@@ -320,7 +320,7 @@ describe('[3.7] errors', () => {
     const error = await errorOf(db.put('t', 'k', { f: { q: 'v' } }));
     expect(error).toBeInstanceOf(WidecolumnQuotaError);
     expect((error as WidecolumnQuotaError).params).toMatchObject({
-      database: 'default',
+      database: 'main',
       op: 'put',
     });
     expect((error as WidecolumnQuotaError).$causes).toContain(original);
@@ -345,7 +345,7 @@ describe('[3.7] errors', () => {
   });
 
   it('[3.7.3] an unknown error is WidecolumnDatabaseError; an error of the platform stays', () => {
-    const db = FakeDatabase.create().fake({}).attach();
+    const db = FakeDatabase.create().configure({}).attach();
     expect(db.mapError(new FakeLibraryError('other'))).toBeInstanceOf(WidecolumnDatabaseError);
     expect(db.mapError(new FakeLibraryError('other')).params['op']).toBe('native');
     const own = new WidecolumnUnavailableError({ database: 'x', op: 'y' });
@@ -359,14 +359,14 @@ describe('[3.8] injection', () => {
   it('[3.8.1] injects a connection by its name and by its class', () => {
     @Injectable()
     class ProfileService {
-      @InjectWidecolumn() accessor main!: WidecolumnDatabase;
-      @InjectWidecolumn('profiles') accessor profiles!: WidecolumnDatabase;
+      @InjectWidecolumn() accessor main!: WidecolumnBase;
+      @InjectWidecolumn('profiles') accessor profiles!: WidecolumnBase;
       @InjectWidecolumn(FakeDatabase, 'profiles') accessor typed!: FakeDatabase;
       @InjectWidecolumn(OtherDatabase, 'profiles') accessor wrong!: OtherDatabase;
     }
     const service = new ProfileService();
-    const main = FakeDatabase.create().fake({}).attach();
-    const profiles = FakeDatabase.create('profiles').fake({}).attach();
+    const main = FakeDatabase.create().configure({}).attach();
+    const profiles = FakeDatabase.create('profiles').configure({}).attach();
     expect(service.main).toBe(main);
     expect(service.profiles).toBe(profiles);
     expect(service.typed).toBe(profiles);
