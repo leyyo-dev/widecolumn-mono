@@ -1,4 +1,4 @@
-import { DeveloperError } from '@leyyo/core';
+import { DeveloperError, type HookSet } from '@leyyo/core';
 import {
   WidecolumnAuthenticationError,
   WidecolumnBase,
@@ -12,6 +12,7 @@ import {
   type WidecolumnRange,
   type WidecolumnRawCells,
   type WidecolumnRawRow,
+  type WidecolumnHook,
   type WidecolumnSettings,
 } from '@leyyo/widecolumn';
 import {
@@ -93,7 +94,7 @@ export class WidecolumnAzure extends WidecolumnBase<
   static create(name?: string): WidecolumnAzureSetup {
     return new WidecolumnAzureSetup(
       name,
-      (settings, n, library) => new WidecolumnAzure(n, settings, library),
+      (settings, n, library, hooks) => new WidecolumnAzure(n, settings, library, hooks),
       WidecolumnAzureConfig,
     );
   }
@@ -102,8 +103,9 @@ export class WidecolumnAzure extends WidecolumnBase<
     name: string,
     settings: WidecolumnSettings<WidecolumnAzureOptions, WidecolumnAzureConf>,
     library: TableServiceClientOptions | undefined,
+    hooks?: HookSet<WidecolumnHook>,
   ) {
-    super('azure', name, settings, library);
+    super('azure', name, settings, library, hooks);
     this._library = library;
   }
 

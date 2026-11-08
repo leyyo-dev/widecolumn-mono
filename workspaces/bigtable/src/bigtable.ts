@@ -1,4 +1,4 @@
-import { logger } from '@leyyo/core';
+import { logger, type HookSet } from '@leyyo/core';
 import {
   WidecolumnAuthenticationError,
   WidecolumnBase,
@@ -11,6 +11,7 @@ import {
   type WidecolumnRange,
   type WidecolumnRawCells,
   type WidecolumnRawRow,
+  type WidecolumnHook,
   type WidecolumnSettings,
 } from '@leyyo/widecolumn';
 import { Bigtable, type BigtableOptions, type Instance, type Row } from '@google-cloud/bigtable';
@@ -84,7 +85,7 @@ export class WidecolumnBigtable extends WidecolumnBase<Instance, WidecolumnBigta
   static create(name?: string): WidecolumnBigtableSetup {
     return new WidecolumnBigtableSetup(
       name,
-      (settings, n, library) => new WidecolumnBigtable(n, settings, library),
+      (settings, n, library, hooks) => new WidecolumnBigtable(n, settings, library, hooks),
       WidecolumnBigtableConfig,
     );
   }
@@ -93,8 +94,9 @@ export class WidecolumnBigtable extends WidecolumnBase<Instance, WidecolumnBigta
     name: string,
     settings: WidecolumnSettings<WidecolumnBigtableOptions, WidecolumnBigtableOptions>,
     library: WidecolumnBigtableNative | undefined,
+    hooks?: HookSet<WidecolumnHook>,
   ) {
-    super('bigtable', name, settings, library);
+    super('bigtable', name, settings, library, hooks);
     this._library = library ?? {};
   }
 

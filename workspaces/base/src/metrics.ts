@@ -1,3 +1,5 @@
+import { testResets } from '@leyyo/core';
+
 /** A counter of `@leyyo/app-infra`, as far as the wide-column base uses it. */
 interface MetricCounter {
   inc(labels: Readonly<Record<string, string>>, value?: number): void;
@@ -85,3 +87,8 @@ class WidecolumnMetricsImpl implements WidecolumnMetrics {
 
 /** The metrics of the wide-column connections of the process. */
 export const widecolumnMetrics: WidecolumnMetrics = new WidecolumnMetricsImpl();
+
+// Back to the start in a test: testResets.$testRun() of @leyyo/core.
+testResets.register('leyyo.widecolumn.metrics', () => {
+  widecolumnMetrics.$testReset();
+});

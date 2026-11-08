@@ -1,4 +1,4 @@
-import { DeveloperError, logger } from '@leyyo/core';
+import { DeveloperError, logger, type HookSet } from '@leyyo/core';
 import {
   WidecolumnAuthenticationError,
   WidecolumnBase,
@@ -10,6 +10,7 @@ import {
   type WidecolumnErrorClass,
   type WidecolumnRawCells,
   type WidecolumnRawRow,
+  type WidecolumnHook,
   type WidecolumnSettings,
 } from '@leyyo/widecolumn';
 import { auth, Client, errors, type DseClientOptions, type QueryOptions } from 'cassandra-driver';
@@ -91,7 +92,7 @@ export class WidecolumnCassandra extends WidecolumnBase<Client, WidecolumnCassan
   static create(name?: string): WidecolumnCassandraSetup {
     return new WidecolumnCassandraSetup(
       name,
-      (settings, n, library) => new WidecolumnCassandra(n, settings, library),
+      (settings, n, library, hooks) => new WidecolumnCassandra(n, settings, library, hooks),
       WidecolumnCassandraConfig,
     );
   }
@@ -100,8 +101,9 @@ export class WidecolumnCassandra extends WidecolumnBase<Client, WidecolumnCassan
     name: string,
     settings: WidecolumnSettings<WidecolumnCassandraOptions, WidecolumnCassandraOptions>,
     library: WidecolumnCassandraNative | undefined,
+    hooks?: HookSet<WidecolumnHook>,
   ) {
-    super('cassandra', name, settings, library);
+    super('cassandra', name, settings, library, hooks);
     this._library = library ?? {};
   }
 

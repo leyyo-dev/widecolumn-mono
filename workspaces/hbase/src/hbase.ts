@@ -1,4 +1,4 @@
-import { BaseError } from '@leyyo/core';
+import { BaseError, type HookSet } from '@leyyo/core';
 import {
   WidecolumnAuthenticationError,
   WidecolumnBase,
@@ -12,6 +12,7 @@ import {
   type WidecolumnRange,
   type WidecolumnRawCells,
   type WidecolumnRawRow,
+  type WidecolumnHook,
   type WidecolumnSettings,
 } from '@leyyo/widecolumn';
 import { HttpClient, HttpClientNetworkError, HttpClientTimeoutError } from '@leyyo/http';
@@ -92,7 +93,7 @@ export class WidecolumnHbase extends WidecolumnBase<
   static create(name?: string): WidecolumnHbaseSetup {
     return new WidecolumnHbaseSetup(
       name,
-      (settings, n) => new WidecolumnHbase(n, settings),
+      (settings, n, _native, hooks) => new WidecolumnHbase(n, settings, hooks),
       WidecolumnHbaseConfig,
     );
   }
@@ -100,8 +101,9 @@ export class WidecolumnHbase extends WidecolumnBase<
   protected constructor(
     name: string,
     settings: WidecolumnSettings<WidecolumnHbaseOptions, WidecolumnHbaseConf>,
+    hooks?: HookSet<WidecolumnHook>,
   ) {
-    super('hbase', name, settings);
+    super('hbase', name, settings, undefined, hooks);
   }
 
   protected async open(): Promise<HttpClient> {

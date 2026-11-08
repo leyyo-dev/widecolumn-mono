@@ -1,21 +1,29 @@
 import {
   attachGuard,
   DeveloperError,
+  HookSet,
   sourceSettings,
   type ConfigClass,
   type ConfigRef,
+  type HookTransport,
+  type TransportHookOptions,
 } from '@leyyo/core';
+import type { WidecolumnHook } from './hooks.ts';
 import { WIDECOLUMN_DEFAULT_NAME, type WidecolumnBase, type WidecolumnSettings } from './base.ts';
 import { widecolumns, type WidecolumnPoolImpl } from './pool.ts';
 
 // The pool with the methods the package uses itself.
 const databasePool = widecolumns as WidecolumnPoolImpl;
 
-/** Creates a wide-column connection from where its settings come from, its name and `.native(...)`. */
+/**
+ * Creates a wide-column connection from where its settings come from, its name, `.native(...)` and
+ * the connection's own hooks (`.hook(...)`).
+ */
 export type WidecolumnFactory<D extends WidecolumnBase, O extends object, C extends object, L> = (
   settings: WidecolumnSettings<O, C>,
   name: string,
   native: L | undefined,
+  hooks: HookSet<WidecolumnHook> | undefined,
 ) => D;
 
 /**
@@ -33,8 +41,8 @@ export interface WidecolumnSetupLeyyo<D extends WidecolumnBase> {
 }
 
 /**
- * The setup of a wide-column connection: `.configure(...)` (required), `.native(...)` (optional), `.attach()`.
- * Each method is called at most once; a setup is attached once, and one never attached stops the
+ * The setup of a wide-column connection: `.configure(...)` (required), `.native(...)` and `.hook(...)`
+ * (optional), `.attach()`. Each method but `.hook(...)` is called at most once; a setup is attached once, and one never attached stops the
  * start. `L` is the type of the library's own options.
  */
 export class WidecolumnSetup<
@@ -48,6 +56,7 @@ export class WidecolumnSetup<
   private readonly _own: ConfigClass<C> | undefined;
   private _given: { readonly value: O | ConfigRef<C> } | undefined;
   private _native: { readonly value: L } | undefined;
+  private _hooks: HookSet<WidecolumnHook> | undefined;
   private _isUsed = false;
   private _leyyo: WidecolumnSetupLeyyo<D> | undefined;
 
@@ -89,6 +98,23 @@ export class WidecolumnSetup<
     this._assertOpen();
     this._assertOnce(this._native, 'native');
     this._native = { value: options };
+    return this;
+  }
+
+  /**
+   * Attaches a hook of this connection only (`docs/hooks.md` of leyyo/common-mono, section 1.1): a
+   * `WidecolumnHook`, or a transport that sends its events on `widecolumn.opened` and
+   * `widecolumn.closed`. The one setup method that may be called several times; each call adds a
+   * hook. A connection with hooks of its own sends only to them, not to the hooks of
+   * `widecolumns.hook(...)` or `sourceHooks.hook(...)`, unless one of those was attached with
+   * `override: true`. Only the application attaches.
+   * @throws {DeveloperError} `leyyo.widecolumn.attached`, `leyyo.core.pool.attach-in-construction`,
+   * `leyyo.core.pool.attach-from-package`.
+   */
+  hook(value: WidecolumnHook | HookTransport, options?: TransportHookOptions): this {
+    this._assertOpen();
+    this._hooks ??= new HookSet<WidecolumnHook>('widecolumn', '@leyyo/widecolumn');
+    this._hooks.add(value, options);
     return this;
   }
 
@@ -143,7 +169,7 @@ export class WidecolumnSetup<
       { area: 'widecolumn', name: this._name },
       WIDECOLUMN_DEFAULT_NAME,
     );
-    return this._create(settings, this._name, this._native?.value);
+    return this._create(settings, this._name, this._native?.value, this._hooks);
   }
 
   private _assertOnce(value: unknown, method: string): void {

@@ -2,6 +2,7 @@ import {
   BaseError,
   DeveloperError,
   sourceSettings,
+  type HookSet,
   type SourceSettings,
   sourceHookTool,
 } from '@leyyo/core';
@@ -13,7 +14,7 @@ import {
   WidecolumnUnavailableError,
   type WidecolumnErrorClass,
 } from './errors.ts';
-import { widecolumnHooks } from './hooks.ts';
+import { widecolumnHooks, type WidecolumnHook } from './hooks.ts';
 import { widecolumnMetrics, type WidecolumnOperation } from './metrics.ts';
 
 /** A value written to a cell: a text (stored as UTF-8) or bytes. */
@@ -143,13 +144,15 @@ export abstract class WidecolumnBase<
   readonly tech: string;
   private readonly _widecolumnSettings: WidecolumnSettings<O, C>;
   private readonly _widecolumnLibrary: unknown;
+  private readonly _widecolumnHooks: HookSet<WidecolumnHook> | undefined;
   private _widecolumnResolved: O | undefined;
   private _widecolumnLeyyo: WidecolumnBaseLeyyo<O> | undefined;
   private _native: N | undefined;
   private _widecolumnOpenedAt = 0;
 
   /**
-   * Takes the driver, the name, where the settings come from and what `.native(...)` gave.
+   * Takes the driver, the name, where the settings come from, what `.native(...)` gave and the
+   * connection's own hooks (`.hook(...)` of its setup).
    * @throws {DeveloperError} `leyyo.widecolumn.invalid-name`.
    */
   protected constructor(
@@ -157,6 +160,7 @@ export abstract class WidecolumnBase<
     name: string | undefined,
     settings: WidecolumnSettings<O, C>,
     library?: unknown,
+    hooks?: HookSet<WidecolumnHook>,
   ) {
     const given = name ?? WIDECOLUMN_DEFAULT_NAME;
     if (!NAME.test(given)) {
@@ -170,6 +174,7 @@ export abstract class WidecolumnBase<
     this.name = given;
     this._widecolumnSettings = settings;
     this._widecolumnLibrary = library;
+    this._widecolumnHooks = hooks;
   }
 
   /**
@@ -241,7 +246,9 @@ export abstract class WidecolumnBase<
 
   /**
    * Opens the connection; the lifecycle calls it at bootstrap, after the config is loaded. Does
-   * nothing when it is open. Once open, the hooks of the pool's `hook(...)` are told (`opened`).
+   * nothing when it is open. Once open, the hooks are told (`opened`): the connection's own
+   * (`.hook(...)` of its setup) when it has any, else those of the pool's `hook(...)` and of
+   * `sourceHooks`; a hook attached with `override` takes it in any case.
    * @throws {WidecolumnUnavailableError} and the other error classes, mapped from the library's error.
    */
   async connect(): Promise<void> {
@@ -266,6 +273,7 @@ export abstract class WidecolumnBase<
       settings: this._widecolumnSettings,
       options: this.resolved(),
       library: this._widecolumnLibrary,
+      own: this._widecolumnHooks,
     });
   }
 
@@ -290,6 +298,7 @@ export abstract class WidecolumnBase<
         tech: this.tech,
         name: this.name,
         openedAt: this._widecolumnOpenedAt,
+        own: this._widecolumnHooks,
       });
     }
   }

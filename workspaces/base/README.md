@@ -92,6 +92,19 @@ widecolumns.hook(httpHookTransport(client), { digestKey: { id: 'k1', secret } })
   built while no hook is attached. Only the application attaches (`attachGuard`). Memory
   connections report too.
 
+A hook is attached at three levels (section 1.1 of `docs/hooks.md` in leyyo/common-mono):
+
+| Level             | Call                                                            | Reaches               |
+| ----------------- | --------------------------------------------------------------- | --------------------- |
+| every data source | `sourceHooks.hook(h, { override? })` of `@leyyo/core`           | every connection      |
+| the area          | `widecolumns.hook(h, { override? })`                            | every wide-column one |
+| one connection    | `WidecolumnCassandra.create('profiles').configure(...).hook(h)` | that connection only  |
+
+A connection without hooks of its own sends to every default (every data source, then the area).
+One with hooks of its own sends only to them; a default attached with `override: true` takes its
+events anyway, and its own hooks are skipped then. `.hook(...)` is the one setup method that may be
+called several times; each call adds a hook.
+
 ## Health and metrics
 
 When the application has imported `@leyyo/app-infra`, `WidecolumnHost` gives every connection a

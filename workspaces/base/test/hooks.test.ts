@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { HookSet, type HookTransport, type SourceClosed, type SourceOpened } from '@leyyo/core';
+import {
+  DeveloperError,
+  HookSet,
+  sourceHooks,
+  type HookTransport,
+  type SourceClosed,
+  type SourceOpened,
+} from '@leyyo/core';
 import { type WidecolumnHook, widecolumns } from '@leyyo/widecolumn';
 import { WidecolumnMemory } from '@leyyo/widecolumn/testing';
 
@@ -20,6 +27,7 @@ function recordingTransport(sent: { channel: string; data: object }[]): HookTran
 
 afterEach(() => {
   widecolumns.$testReset();
+  sourceHooks.$testReset();
   vi.restoreAllMocks();
 });
 
@@ -73,12 +81,14 @@ describe('[8.1] hooks of the widecolumn connections', () => {
   });
 
   it('[8.1.3] without a hook nothing is built', async () => {
-    const view = vi.spyOn(HookSet.prototype, '$leyyo', 'get');
+    // Since @leyyo/core 4.1.92 the base asks the set whether a hook would take the event
+    // (`isIdle`), so the view is read; what must not happen is an event being emitted.
+    const emit = vi.spyOn(HookSet.prototype as unknown as { _emit: () => void }, '_emit');
     const db = WidecolumnMemory.create().configure({}).attach();
     await db.connect();
     await db.close();
     await flush();
-    expect(view).not.toHaveBeenCalled();
+    expect(emit).not.toHaveBeenCalled();
   });
 
   it('[8.1.4] a failing hook or transport fails neither connect nor close', async () => {
@@ -108,5 +118,88 @@ describe('[8.1] hooks of the widecolumn connections', () => {
     await db.connect();
     await flush();
     expect(opened).toHaveLength(0);
+  });
+});
+
+describe('[8.2] hooks of one connection', () => {
+  /** A hook that keeps the names of the connections it was told about, by event. */
+  const recorder = (): { events: string[]; hook: WidecolumnHook } => {
+    const events: string[] = [];
+    return {
+      events,
+      hook: {
+        opened: (e) => void events.push(`opened:${e.name}`),
+        closed: (e) => void events.push(`closed:${e.name}`),
+      },
+    };
+  };
+
+  it('[8.2.1] a connection with a hook of its own sends to it, not to the pool hook', async () => {
+    const area = recorder();
+    const own = recorder();
+    widecolumns.hook(area.hook);
+    const db = WidecolumnMemory.create('reports').configure({}).hook(own.hook).attach();
+    await db.connect();
+    await db.close();
+    await flush();
+    expect(own.events).toEqual(['opened:reports', 'closed:reports']);
+    expect(area.events).toEqual([]);
+  });
+
+  it('[8.2.2] another connection without hooks of its own still sends to the pool hook', async () => {
+    const area = recorder();
+    const own = recorder();
+    widecolumns.hook(area.hook);
+    const reports = WidecolumnMemory.create('reports').configure({}).hook(own.hook).attach();
+    const main = WidecolumnMemory.create().configure({}).attach();
+    await reports.connect();
+    await main.connect();
+    await flush();
+    expect(own.events).toEqual(['opened:reports']);
+    expect(area.events).toEqual(['opened:main']);
+  });
+
+  it('[8.2.3] a pool hook with override takes the events and the own hook is skipped', async () => {
+    const area = recorder();
+    const own = recorder();
+    widecolumns.hook(area.hook, { override: true });
+    const db = WidecolumnMemory.create('reports').configure({}).hook(own.hook).attach();
+    await db.connect();
+    await db.close();
+    await flush();
+    expect(area.events).toEqual(['opened:reports', 'closed:reports']);
+    expect(own.events).toEqual([]);
+  });
+
+  it('[8.2.4] a hook of every data source reaches a widecolumn connection', async () => {
+    const every = recorder();
+    sourceHooks.hook(every.hook);
+    const db = WidecolumnMemory.create().configure({}).attach();
+    await db.connect();
+    await db.close();
+    await flush();
+    expect(every.events).toEqual(['opened:main', 'closed:main']);
+  });
+
+  it('[8.2.5] .hook(...) may be called several times; each hook gets the events', async () => {
+    const first = recorder();
+    const second = recorder();
+    const db = WidecolumnMemory.create().configure({}).hook(first.hook).hook(second.hook).attach();
+    await db.connect();
+    await flush();
+    expect(first.events).toEqual(['opened:main']);
+    expect(second.events).toEqual(['opened:main']);
+  });
+
+  it('[8.2.6] .hook(...) after attach is refused', () => {
+    const setup = WidecolumnMemory.create().configure({});
+    setup.attach();
+    let code: string | undefined;
+    try {
+      setup.hook(recorder().hook);
+    } catch (e) {
+      code = e instanceof DeveloperError ? e.code : undefined;
+    }
+    expect(code).toBe('leyyo.widecolumn.attached');
   });
 });

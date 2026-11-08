@@ -1,4 +1,4 @@
-import { DeveloperError, type HookTransport, type TransportHookOptions } from '@leyyo/core';
+import { DeveloperError, type HookAddOptions, type HookTransport, testResets } from '@leyyo/core';
 import { WIDECOLUMN_DEFAULT_NAME, type WidecolumnBase } from './base.ts';
 import { widecolumnHooks, type WidecolumnHook } from './hooks.ts';
 
@@ -33,12 +33,14 @@ export interface WidecolumnPool {
   /**
    * Attaches a hook that is told when a connection opens and closes (`docs/hooks.md` of
    * leyyo/common-mono): a `WidecolumnHook`, or a transport that sends its events on `widecolumn.opened` and
-   * `widecolumn.closed`. `options.digestKey` digests the secrets of the options; without it they are
-   * left out. Only the application attaches.
+   * `widecolumn.closed`. It takes the events of every connection without hooks of its own
+   * (`.hook(...)` of its setup); with `options.override` also of those, and their own hooks are
+   * skipped (section 1.1). `options.digestKey` digests the secrets of the options; without it they
+   * are left out. Only the application attaches.
    * @throws {DeveloperError} `leyyo.core.pool.attach-in-construction`,
    * `leyyo.core.pool.attach-from-package`.
    */
-  hook(hookOrTransport: WidecolumnHook | HookTransport, options?: TransportHookOptions): void;
+  hook(hookOrTransport: WidecolumnHook | HookTransport, options?: HookAddOptions): void;
   /** Only for tests: forgets every connection, setup and hook without closing them. */
   $testReset(): void;
 }
@@ -86,7 +88,7 @@ export class WidecolumnPoolImpl implements WidecolumnPool {
     return [...this._databases.values()];
   }
 
-  hook(hookOrTransport: WidecolumnHook | HookTransport, options?: TransportHookOptions): void {
+  hook(hookOrTransport: WidecolumnHook | HookTransport, options?: HookAddOptions): void {
     widecolumnHooks.add(hookOrTransport, options);
   }
 
@@ -139,3 +141,8 @@ export class WidecolumnPoolImpl implements WidecolumnPool {
 
 /** The wide-column connections of the process: `widecolumns.get('reports')`. */
 export const widecolumns: WidecolumnPool = new WidecolumnPoolImpl();
+
+// Back to the start in a test: testResets.$testRun() of @leyyo/core.
+testResets.register('leyyo.widecolumn.widecolumns', () => {
+  widecolumns.$testReset();
+});

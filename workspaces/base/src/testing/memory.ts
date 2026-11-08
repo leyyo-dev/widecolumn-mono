@@ -1,7 +1,9 @@
+import type { HookSet } from '@leyyo/core';
 import {
   WidecolumnBase,
   WidecolumnQueryError,
   WidecolumnSetup,
+  type WidecolumnHook,
   type WidecolumnSettings,
   type WidecolumnColumn,
   type WidecolumnErrorClass,
@@ -45,7 +47,7 @@ export class WidecolumnMemory extends WidecolumnBase<MemoryWidecolumnStore> {
   static create(name?: string): WidecolumnMemorySetup {
     return new WidecolumnMemorySetup(
       name,
-      (settings, n) => new WidecolumnMemory(n, settings),
+      (settings, n, _native, hooks) => new WidecolumnMemory(n, settings, hooks),
       undefined,
     );
   }
@@ -53,8 +55,9 @@ export class WidecolumnMemory extends WidecolumnBase<MemoryWidecolumnStore> {
   protected constructor(
     name: string,
     settings: WidecolumnSettings<WidecolumnMemoryOptions, WidecolumnMemoryOptions>,
+    hooks?: HookSet<WidecolumnHook>,
   ) {
-    super('memory', name, settings);
+    super('memory', name, settings, undefined, hooks);
   }
 
   protected open(): Promise<MemoryWidecolumnStore> {

@@ -52,6 +52,11 @@ standard TC39 decorators, `@leyyo/core` imported first.
   `WidecolumnBase.connect()` calls `sourceHookTool.opened(...)` after a successful open and `close()`
   calls `sourceHookTool.closed(...)`, so every driver and the memory implementation report;
   `widecolumns.$testReset()` forgets the hooks too.
+- A connection's own hooks (`.hook(...)` of `WidecolumnSetup`, section 1.1 of `docs/hooks.md`)
+  collect in a `HookSet` of that setup and travel like the library of `.native(...)`: the factory
+  gets them as its last argument, every driver's constructor passes them to `WidecolumnBase`, and
+  the base gives them as `own` to `sourceHookTool.opened(...)` / `closed(...)`. A new driver does
+  the same. `widecolumns.hook(...)` takes `HookAddOptions` (`override`).
 - Every package registers itself with `packageGuard` in `src/guard.ts`, the first import of its
   `index.ts`.
 - Error texts live in `src/assets/i18n/en.json` (the leyyo `txt` rule); a test checks them.
