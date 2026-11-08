@@ -72,6 +72,12 @@ export class WidecolumnSetup<
     this._name = name ?? WIDECOLUMN_DEFAULT_NAME;
     this._create = create;
     this._own = own;
+    attachGuard.check({
+      kind: 'wide-column connection',
+      name: this._name,
+      owner: '@leyyo/widecolumn',
+      skipCreator: true,
+    });
     databasePool.track(this);
   }
 
