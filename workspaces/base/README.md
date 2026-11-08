@@ -129,7 +129,7 @@ the UTF-8 bytes of their keys like Bigtable and HBase, and refuses an unknown ta
 ```ts
 import { WidecolumnMemory } from '@leyyo/widecolumn/testing';
 
-WidecolumnMemory.create('profiles').configure({}).attach();
+WidecolumnMemory.named('profiles').configure({});
 ```
 
 `@leyyo/widecolumn/testing` also has `widecolumnSuite`, the tests every driver passes; it runs

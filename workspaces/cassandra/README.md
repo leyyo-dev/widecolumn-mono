@@ -42,7 +42,7 @@ themselves.
 ```ts
 import { WIDECOLUMN_CASSANDRA_CONFIG, WidecolumnCassandra } from '@leyyo/widecolumn-cassandra';
 
-WidecolumnCassandra.create().configure(WIDECOLUMN_CASSANDRA_CONFIG).attach(); // WIDECOLUMN_CASSANDRA_*
+WidecolumnCassandra.configure(WIDECOLUMN_CASSANDRA_CONFIG); // WIDECOLUMN_CASSANDRA_*
 const profiles = WidecolumnCassandra.create('profiles')
   .configure({
     contactPoints: ['cassandra:9042'],
