@@ -364,7 +364,11 @@ export class WidecolumnAzure extends WidecolumnBase<
       throw new DeveloperError(
         'leyyo.widecolumn.azure.missing-account',
         'An Azure Table connection needs a connection string or the URL of its account',
-        { database: this.name },
+        {
+          database: this.name,
+          hint: 'The Table service client is made from the connection string of the account, or from its table endpoint with a credential (a SAS in the URL, an account key or a token).',
+          fix: `Give the "${this.name}" connection one of them: set WIDECOLUMN_AZURE_CONNECTION_STRING or WIDECOLUMN_AZURE_URL (WIDECOLUMN_AZURE_{NAME}_* for a name other than main) and .configure(WIDECOLUMN_AZURE_CONFIG).\nOr in code: .configure({ url, credential: new AzureNamedKeyCredential(account, key) }).`,
+        },
       );
     }
     return { url, credential };

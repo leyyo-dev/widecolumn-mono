@@ -17,8 +17,8 @@ const checked = new Set<string>();
 @Injectable()
 export class WidecolumnHost {
   /**
-   * Opens every attached connection; one that fails stops the start.
-   * @throws {DeveloperError} `leyyo.widecolumn.not-attached` when a setup was never attached.
+   * Attaches the setups left without `.attach()`, then opens every connection; one that fails
+   * stops the start.
    */
   @OnBootstrap()
   async connect(): Promise<void> {

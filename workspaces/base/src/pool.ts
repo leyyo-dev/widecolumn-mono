@@ -67,6 +67,8 @@ export class WidecolumnPoolImpl implements WidecolumnPool {
         'No wide-column connection of this name',
         {
           name: given,
+          hint: 'The pool holds only attached connections, by name (main without one); setups left without .attach() are attached at bootstrap.',
+          fix: `Create the setup under this name, e.g. WidecolumnBigtable.named('${given}').configure(WIDECOLUMN_BIGTABLE_CONFIG), or ask for an attached name (${[...this._databases.keys()].join(', ') || 'none yet'}); read it after bootstrap.`,
         },
       );
     }
@@ -74,7 +76,13 @@ export class WidecolumnPoolImpl implements WidecolumnPool {
       throw new DeveloperError(
         'leyyo.widecolumn.wrong-class',
         'The wide-column connection of this name is of another class',
-        { name: given, expected: cls.name, actual: found.constructor.name },
+        {
+          name: given,
+          expected: cls.name,
+          actual: found.constructor.name,
+          hint: 'widecolumns.get(Class, name) checks that the connection of the name was created by that driver class.',
+          fix: `Ask with the driver it was created with: widecolumns.get(${found.constructor.name}, '${given}'), or ask for the name of a ${cls.name} connection.`,
+        },
       );
     }
     return found;
@@ -118,7 +126,11 @@ export class WidecolumnPoolImpl implements WidecolumnPool {
       throw new DeveloperError(
         'leyyo.widecolumn.duplicate-name',
         'A wide-column connection of this name is already attached',
-        { name: database.name },
+        {
+          name: database.name,
+          hint: 'Wide-column connections are told apart by their names across every driver; a second one with the same name could not be found again.',
+          fix: `Create the "${database.name}" setup once, or give the second one another name: ${database.constructor.name}.named('other-name').configure(...).`,
+        },
       );
     }
     this._databases.set(database.name, database);

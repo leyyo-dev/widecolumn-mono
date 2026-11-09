@@ -171,7 +171,6 @@ The codes of the `DeveloperError`s the package throws: a mistake in the code or 
 | `leyyo.widecolumn.invalid-table`     | A table needs a name                                                             |
 | `leyyo.widecolumn.missing-options`   | A wide-column setup needs .configure(...) before .attach()                       |
 | `leyyo.widecolumn.no-scan`           | This wide-column database keeps no key order; read rows by key or through native |
-| `leyyo.widecolumn.not-attached`      | A wide-column setup was created but never attached                               |
 | `leyyo.widecolumn.not-found`         | No wide-column connection of this name                                           |
 | `leyyo.widecolumn.not-open`          | The native client exists once the connection is open                             |
 | `leyyo.widecolumn.repeated-option`   | .${method}() can be called once on a wide-column setup                           |

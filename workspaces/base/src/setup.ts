@@ -42,8 +42,9 @@ export interface WidecolumnSetupLeyyo<D extends WidecolumnBase> {
 
 /**
  * The setup of a wide-column connection: `.configure(...)` (required), `.native(...)` and `.hook(...)`
- * (optional), `.attach()`. Each method but `.hook(...)` is called at most once; a setup is attached once, and one never attached stops the
- * start. `L` is the type of the library's own options.
+ * (optional), `.attach()` (optional). Each method but `.hook(...)` is called at most once; a setup
+ * is attached once, and one left without `.attach()` is attached at the start. `L` is the type of
+ * the library's own options.
  */
 export class WidecolumnSetup<
   D extends WidecolumnBase,
@@ -165,7 +166,12 @@ export class WidecolumnSetup<
       throw new DeveloperError(
         'leyyo.widecolumn.missing-options',
         'A wide-column setup needs .configure(...) before .attach()',
-        { name: this._name, method: 'configure' },
+        {
+          name: this._name,
+          method: 'configure',
+          hint: 'A connection is built from its settings: the options themselves or the config section read at bootstrap.',
+          fix: `Configure the "${this._name}" setup before it is attached: .configure({ projectId, instanceId, ... }) or .configure(WIDECOLUMN_BIGTABLE_CONFIG) (the FQN of the driver's config).\nOr start with the static form: WidecolumnBigtable.named('${this._name}').configure(...).`,
+        },
       );
     }
     this._isUsed = true;
@@ -183,7 +189,17 @@ export class WidecolumnSetup<
       throw new DeveloperError(
         'leyyo.widecolumn.repeated-option',
         `.${method}() can be called once on a wide-column setup`,
-        { method },
+        {
+          method,
+          hint:
+            method === 'configure'
+              ? 'A setup has one source of settings, options or a config; a second .configure(...) would silently replace the first.'
+              : "The library's own options are given at once; a second .native(...) would silently replace the first.",
+          fix:
+            method === 'configure'
+              ? `Call .configure(...) once on the "${this._name}" setup with the options or the config, e.g. .configure(WIDECOLUMN_BIGTABLE_CONFIG); for a second connection create another setup with another name.`
+              : `Merge the options into one .native({ ... }) call on the "${this._name}" setup.`,
+        },
       );
     }
   }
@@ -193,6 +209,10 @@ export class WidecolumnSetup<
       throw new DeveloperError(
         'leyyo.widecolumn.attached',
         'This wide-column setup is already attached; create a new one',
+        {
+          hint: 'A setup builds its connection once, at .attach() or at bootstrap; changing it afterwards would not reach the connection.',
+          fix: `Call .configure(...), .native(...) and .hook(...) before .attach() on the "${this._name}" setup; for another connection create a new setup, e.g. WidecolumnBigtable.named('other-name').configure(...).`,
+        },
       );
     }
   }

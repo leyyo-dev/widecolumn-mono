@@ -188,7 +188,11 @@ export abstract class WidecolumnBase<
       throw new DeveloperError(
         'leyyo.widecolumn.invalid-name',
         'A wide-column connection name is kebab-case',
-        { name: given },
+        {
+          name: given,
+          hint: 'Connection names are lookup keys, config prefixes (WIDECOLUMN_{DRIVER}_{NAME}_*), health check names and metric labels; kebab-case keeps one form.',
+          fix: `Give the setup a kebab-case name: ${new.target.name}.named('user-profiles').configure(...), or ${new.target.name}.configure(...) for main.`,
+        },
       );
     }
     this.tech = tech;
@@ -254,7 +258,11 @@ export abstract class WidecolumnBase<
       throw new DeveloperError(
         'leyyo.widecolumn.not-open',
         'The native client exists once the connection is open',
-        { database: this.name },
+        {
+          database: this.name,
+          hint: 'The lifecycle opens the connection at bootstrap and closes it at shutdown; before and after, there is no native client.',
+          fix: `Read native in code that runs after bootstrap (a request handler, a job), not at import or in a constructor: widecolumns.get(${this.constructor.name}, '${this.name}').native.\nIn a script without the lifecycle, call await connection.connect() first.`,
+        },
       );
     }
     return this._native;
@@ -350,7 +358,12 @@ export abstract class WidecolumnBase<
       throw new DeveloperError(
         'leyyo.widecolumn.invalid-family',
         'A wide-column table needs at least one column family',
-        { database: this.name, table },
+        {
+          database: this.name,
+          table,
+          hint: 'Every cell lives in a column family (family:qualifier); a table without families could hold no cell.',
+          fix: `Name the families the table's cells use: createTable('${table}', ['profile', 'settings']).`,
+        },
       );
     }
     for (const family of families) {
@@ -532,7 +545,12 @@ export abstract class WidecolumnBase<
       throw new DeveloperError(
         'leyyo.widecolumn.no-scan',
         'This wide-column database keeps no key order; read rows by key or through native',
-        { database: this.name, tech: this.tech },
+        {
+          database: this.name,
+          tech: this.tech,
+          hint: 'scan(...) reads rows in key order; this database spreads its rows by a hash of the key (hasScan is false), so a prefix or a key range cannot be read in order.',
+          fix: `Read the rows you know by key: find(table, key).\nOr query the library's client after bootstrap: widecolumns.get(${this.constructor.name}, '${this.name}').native; or keep the table on a driver with key order (Bigtable, HBase).`,
+        },
       );
     }
     this._checkTable(table);
@@ -720,7 +738,12 @@ export abstract class WidecolumnBase<
         throw new DeveloperError(
           'leyyo.widecolumn.invalid-column',
           'A column is a family (`profile`) or a family and a qualifier (`profile:name`)',
-          { database: this.name, column },
+          {
+            database: this.name,
+            column,
+            hint: 'A column names a whole family, or one cell of it after a colon; neither part may be empty.',
+            fix: "Write the columns as family or family:qualifier: { columns: ['profile', 'settings:theme'] }; never ':name' or 'profile:'.",
+          },
         );
       }
       return qualifier === undefined ? { family } : { family, qualifier };
@@ -737,21 +760,36 @@ export abstract class WidecolumnBase<
       throw new DeveloperError(
         'leyyo.widecolumn.invalid-range',
         'A scan takes a prefix or a range of keys, not both',
-        { database: this.name },
+        {
+          database: this.name,
+          hint: 'A prefix already is a range of keys; with start or end too, the scan would have two ranges.',
+          fix: 'Pass one of them: scan(table, { prefix }) for the keys that start with it, or scan(table, { start, end }) for start <= key < end.',
+        },
       );
     }
     if (start !== undefined && end !== undefined && start >= end) {
       throw new DeveloperError(
         'leyyo.widecolumn.invalid-range',
         'The start of a scan comes before its end',
-        { database: this.name, start, end },
+        {
+          database: this.name,
+          start,
+          end,
+          hint: 'A scan reads the keys from start (included) to end (excluded) in key order; a start at or after the end reads nothing.',
+          fix: 'Pass start lower than end in byte order: scan(table, { start, end }); leave end out to read to the last key.',
+        },
       );
     }
     if (!Number.isInteger(limit) || limit < 1) {
       throw new DeveloperError(
         'leyyo.widecolumn.invalid-limit',
         'The limit of a scan is a positive integer',
-        { database: this.name, limit },
+        {
+          database: this.name,
+          limit,
+          hint: 'The limit is the most rows one scan returns; it needs a whole number of at least 1 (100 when missing).',
+          fix: 'Pass a positive integer: scan(table, { prefix, limit: 100 }), or leave limit out for the default.',
+        },
       );
     }
     return {
@@ -768,6 +806,8 @@ export abstract class WidecolumnBase<
     if (table === '') {
       throw new DeveloperError('leyyo.widecolumn.invalid-table', 'A table needs a name', {
         database: this.name,
+        hint: 'Every row method works on one table, named in its first argument.',
+        fix: "Pass the table's name: put('users', key, cells), find('users', key); create it once with createTable('users', ['profile']).",
       });
     }
   }
@@ -777,6 +817,8 @@ export abstract class WidecolumnBase<
     if (key === '') {
       throw new DeveloperError('leyyo.widecolumn.invalid-key', 'A row key is not empty', {
         database: this.name,
+        hint: 'A row is found by its key; the databases refuse an empty one, or keep it as a row no one can address.',
+        fix: 'Check the key before the call and pass a non-empty one, e.g. the id of the record: put(table, userId, cells).',
       });
     }
   }
@@ -787,7 +829,12 @@ export abstract class WidecolumnBase<
       throw new DeveloperError(
         'leyyo.widecolumn.invalid-family',
         'A column family has a name without `:`',
-        { database: this.name, family },
+        {
+          database: this.name,
+          family,
+          hint: 'A column is written family:qualifier, so a family name with a colon, or an empty one, could not be told apart from a column.',
+          fix: "Name families with plain words: createTable(table, ['profile']), put(table, key, { profile: { name } }); the qualifier goes into the inner object.",
+        },
       );
     }
   }
@@ -797,6 +844,8 @@ export abstract class WidecolumnBase<
     if (qualifier === '') {
       throw new DeveloperError('leyyo.widecolumn.invalid-qualifier', 'A qualifier is not empty', {
         database: this.name,
+        hint: 'A cell is addressed by its family and its qualifier; an empty qualifier names no cell.',
+        fix: 'Give every cell a qualifier as the key of the inner object: put(table, key, { profile: { name: value } }).',
       });
     }
   }

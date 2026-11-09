@@ -148,7 +148,11 @@ export class WidecolumnCassandra extends WidecolumnBase<Client, WidecolumnCassan
       throw new DeveloperError(
         'leyyo.widecolumn.cassandra.missing-keyspace',
         'A Cassandra connection needs the keyspace its tables live in',
-        { database: this.name },
+        {
+          database: this.name,
+          hint: 'The tables of a connection live in one keyspace; the driver creates and reads them there and has no default.',
+          fix: `Give the "${this.name}" connection a keyspace: .configure({ contactPoints, localDataCenter, keyspace: 'app' }), or set WIDECOLUMN_CASSANDRA_KEYSPACE (WIDECOLUMN_CASSANDRA_{NAME}_KEYSPACE for a name other than main) with .configure(WIDECOLUMN_CASSANDRA_CONFIG).`,
+        },
       );
     }
     for (const key of OWN_KEYS) {
