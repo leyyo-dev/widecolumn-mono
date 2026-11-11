@@ -1,4 +1,4 @@
-import { builtin, registry } from '@leyyo/core';
+import { builtin, connections, registry } from '@leyyo/core';
 import type { WidecolumnBase } from './base.ts';
 import { widecolumns, type WidecolumnBaseClass } from './pool.ts';
 
@@ -15,8 +15,12 @@ const injectWidecolumnDef = builtin('leyyo.widecolumn.InjectWidecolumn', () =>
     category: 'di',
     tags: ['widecolumn'],
     replace: ({ cls, name }) => ({
-      get: (): WidecolumnBase =>
-        cls === undefined ? widecolumns.get(name) : widecolumns.get(cls, name),
+      get(this: object): WidecolumnBase {
+        const database = cls === undefined ? widecolumns.get(name) : widecolumns.get(cls, name);
+        // The class that injects it uses it (`usedBy` of /infra/ready).
+        connections.find('widecolumn', database.name)?.use(this.constructor.name);
+        return database;
+      },
     }),
   }),
 );

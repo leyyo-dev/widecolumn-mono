@@ -1,18 +1,20 @@
-import { afterEach, describe, expect, it } from 'vitest';
-import { config } from '@leyyo/core';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { config, connections, Injectable } from '@leyyo/core';
 import '@leyyo/app-infra';
 import { health } from '@leyyo/app-infra';
 import {
+  InjectWidecolumn,
   WidecolumnHost,
   WidecolumnUnavailableError,
-  widecolumnMetrics,
   widecolumns,
+  type WidecolumnBase,
 } from '@leyyo/widecolumn';
-import { FakeDatabase } from './fake.ts';
+import { FakeDatabase, FakeLibraryError } from './fake.ts';
 
 afterEach(() => {
+  vi.useRealTimers();
+  connections.$testReset();
   widecolumns.$testReset();
-  widecolumnMetrics.$testReset();
   health.$testReset();
   config.$testReset();
 });
@@ -35,5 +37,48 @@ describe('[5.1] health checks', () => {
   it('[5.1.2] ping fails on a closed connection', async () => {
     const db = FakeDatabase.create('closed').configure({}).attach();
     await expect(db.ping()).rejects.toThrow(WidecolumnUnavailableError);
+  });
+  it('[5.1.3] an optional connection that cannot open lets the start go on, fails fast and comes back', async () => {
+    vi.useFakeTimers();
+    config.load({ sources: [{ name: 'test', keys: () => [], get: () => undefined }] });
+    const cache = FakeDatabase.create('cache').configure({}).optional().attach();
+    cache.failOpen = new FakeLibraryError('unavailable', 'refused');
+    const host = new WidecolumnHost();
+    await host.connect();
+    expect((await health.check()).components['widecolumn-cache']).toMatchObject({
+      status: 'DOWN',
+      critical: false,
+      required: false,
+    });
+    await expect(cache.find('profiles', 'k1')).rejects.toBeInstanceOf(WidecolumnUnavailableError);
+    cache.failOpen = undefined;
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(connections.find('widecolumn', 'cache')?.isUp).toBe(true);
+    await cache.find('profiles', 'k1');
+    await host.close();
+  });
+
+  it('[5.1.4] a required connection that cannot open stops the start', async () => {
+    config.load({ sources: [{ name: 'test', keys: () => [], get: () => undefined }] });
+    const main = FakeDatabase.create('required').configure({}).attach();
+    main.failOpen = new FakeLibraryError('unavailable', 'refused');
+    await expect(new WidecolumnHost().connect()).rejects.toBeInstanceOf(WidecolumnUnavailableError);
+  });
+
+  it('[5.1.5] the classes that inject a connection are its users', async () => {
+    config.load({ sources: [{ name: 'test', keys: () => [], get: () => undefined }] });
+    FakeDatabase.create('profiles').configure({}).attach();
+    @Injectable()
+    class ProfileRepo {
+      @InjectWidecolumn('profiles') accessor db!: WidecolumnBase;
+    }
+    const host = new WidecolumnHost();
+    await host.connect();
+    expect(new ProfileRepo().db.name).toBe('profiles');
+    expect((await health.check()).components['widecolumn-profiles']).toMatchObject({
+      required: true,
+      usedBy: ['ProfileRepo'],
+    });
+    await host.close();
   });
 });

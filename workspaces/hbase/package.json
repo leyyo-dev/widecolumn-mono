@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/widecolumn-hbase",
-  "version": "4.1.8",
+  "version": "4.1.9",
   "description": "The HBase driver of the Leyyo wide-column base, over the HBase REST server through @leyyo/http",
   "keywords": [
     "leyyo",
@@ -56,16 +56,16 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/common-http": "^4.1.127",
-    "@leyyo/core": "^4.1.127",
-    "@leyyo/http": "^4.1.21",
+    "@leyyo/common-http": "^4.1.188",
+    "@leyyo/core": "^4.1.188",
+    "@leyyo/http": "^4.1.25",
     "@leyyo/widecolumn": "^4.1.0"
   },
   "devDependencies": {
-    "@leyyo/common-http": "^4.1.127",
-    "@leyyo/core": "^4.1.127",
-    "@leyyo/http": "^4.1.21",
-    "@leyyo/http-axios": "^4.1.21",
+    "@leyyo/common-http": "^4.1.188",
+    "@leyyo/core": "^4.1.188",
+    "@leyyo/http": "^4.1.25",
+    "@leyyo/http-axios": "^4.1.25",
     "@leyyo/widecolumn": "*"
   }
 }

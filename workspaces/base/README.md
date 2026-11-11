@@ -105,6 +105,21 @@ One with hooks of its own sends only to them; a default attached with `override:
 events anyway, and its own hooks are skipped then. `.hook(...)` is the one setup method that may be
 called several times; each call adds a hook.
 
+## Optional connections
+
+Every connection is required: one that cannot open at bootstrap stops the start. A connection
+the application can run without says so where it is defined:
+
+```ts
+WidecolumnBigtable.named('events').configure(EVENTS_CONFIG).optional();
+```
+
+When it cannot open, it is logged once as down (`connections` of `@leyyo/core`) and tried again
+in the background; its operations fail at once with `WidecolumnUnavailableError` until it is
+back, logged once too. An operation that fails with `WidecolumnUnavailableError` (or
+`WidecolumnAuthenticationError`) marks it down the same way. Its health check shows
+`required: false`, and `usedBy` lists the classes that inject it (`@InjectWidecolumn`).
+
 ## Health and metrics
 
 When the application has imported `@leyyo/app-infra`, `WidecolumnHost` gives every connection a
