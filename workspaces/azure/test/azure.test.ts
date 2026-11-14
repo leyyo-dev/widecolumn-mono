@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { config, DeveloperError, envSource, registry, Sealed } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
 import {
   WidecolumnAuthenticationError,
   WidecolumnDatabaseError,
@@ -20,7 +21,7 @@ import {
 // The server tests run when WIDECOLUMN_AZURE_CONNECTION_STRING is set, e.g. Azurite's
 // `UseDevelopmentStorage=true` or one with `TableEndpoint=http://localhost:10002/devstoreaccount1`;
 // skipped otherwise.
-const connectionString = process.env['WIDECOLUMN_AZURE_CONNECTION_STRING'];
+const connectionString = testTool.envOf('WIDECOLUMN_AZURE')['connectionString'];
 
 afterEach(() => {
   widecolumns.$testReset();

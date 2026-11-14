@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { config } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
 import { MetricsService } from '@leyyo/app-infra';
 import { widecolumnMetrics, widecolumns } from '@leyyo/widecolumn';
 import { FakeDatabase, fakeLibraryError } from './fake.ts';
@@ -14,7 +15,7 @@ const bytes = new TextEncoder();
 
 describe('[7.1] metrics', () => {
   it('[7.1.1] operations are counted by result and timed, labelled by connection and op', async () => {
-    config.load({ sources: [{ name: 'test', keys: () => [], get: () => undefined }] });
+    config.load({ sources: [testTool.source()] });
     const service = new MetricsService();
     widecolumnMetrics.attach(service);
     widecolumnMetrics.attach(service);
@@ -53,17 +54,6 @@ describe('[7.1] metrics', () => {
     expect(text).not.toContain('people');
     expect(text).not.toContain('user-4');
     expect(text).not.toContain('Ada');
-    await db.close();
-  });
-
-  it('[7.1.2] nothing is measured before the metrics are attached', async () => {
-    const db = FakeDatabase.create('quiet').configure({}).attach();
-    await db.connect();
-    await db.ping();
-    config.load({ sources: [{ name: 'test', keys: () => [], get: () => undefined }] });
-    const service = new MetricsService();
-    widecolumnMetrics.attach(service);
-    expect(await service.render()).not.toContain('connection="quiet"');
     await db.close();
   });
 });

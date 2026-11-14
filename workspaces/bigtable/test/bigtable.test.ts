@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { config, envSource, registry, Sealed } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
 import {
   WidecolumnAuthenticationError,
   WidecolumnDatabaseError,
@@ -20,11 +21,11 @@ import {
 // The tests run when WIDECOLUMN_BIGTABLE_INSTANCE_ID is set, with _PROJECT_ID: against the emulator
 // when WIDECOLUMN_BIGTABLE_API_ENDPOINT is set too (localhost:8086), else against Bigtable itself
 // with Application Default Credentials; skipped otherwise.
-const env = (key: string): string | undefined => process.env[`WIDECOLUMN_BIGTABLE_${key}`];
-const instance = env('INSTANCE_ID');
-const endpoint = env('API_ENDPOINT');
+const env = testTool.envOf('WIDECOLUMN_BIGTABLE');
+const instance = env['instanceId'];
+const endpoint = env['apiEndpoint'];
 const options: WidecolumnBigtableOptions = {
-  projectId: env('PROJECT_ID'),
+  projectId: env['projectId'],
   instanceId: instance ?? '',
   apiEndpoint: endpoint,
 };

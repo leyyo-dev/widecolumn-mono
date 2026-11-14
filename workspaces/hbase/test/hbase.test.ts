@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { config, envSource, provider, registry, Sealed } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
 import {
   WidecolumnAuthenticationError,
   WidecolumnDatabaseError,
@@ -22,8 +23,8 @@ import { FakeHbaseServer } from './fake-server.ts';
 // The server tests run when WIDECOLUMN_HBASE_URL is set (the REST server, http://host:8080), with
 // _NAMESPACE, _USER and _PASSWORD as the server needs; skipped otherwise. Without it the shared
 // suite runs against a fake REST server in memory.
-const url = process.env['WIDECOLUMN_HBASE_URL'];
-const env = (key: string): string | undefined => process.env[`WIDECOLUMN_HBASE_${key}`];
+const env = testTool.envOf('WIDECOLUMN_HBASE');
+const url = env['url'];
 
 describe.skipIf(url === undefined)('[2] HBase server', () => {
   beforeAll(() => {
@@ -39,9 +40,9 @@ describe.skipIf(url === undefined)('[2] HBase server', () => {
       WidecolumnHbase.create(name)
         .configure({
           url: url ?? '',
-          namespace: env('NAMESPACE'),
-          user: env('USER'),
-          password: env('PASSWORD'),
+          namespace: env['namespace'],
+          user: env['user'],
+          password: env['password'],
         })
         .attach(),
   });

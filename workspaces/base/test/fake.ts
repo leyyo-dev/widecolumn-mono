@@ -1,3 +1,4 @@
+import type { HookSet } from '@leyyo/core';
 import {
   WidecolumnAuthenticationError,
   WidecolumnBase,
@@ -8,6 +9,7 @@ import {
   WidecolumnUnavailableError,
   type WidecolumnColumn,
   type WidecolumnErrorClass,
+  type WidecolumnHook,
   type WidecolumnRange,
   type WidecolumnRawCells,
   type WidecolumnRawRow,
@@ -73,7 +75,7 @@ export class FakeDatabase extends WidecolumnBase<FakeClient> {
   static create(name?: string): FakeSetup {
     return new FakeSetup(
       name,
-      (settings, n, library) => new FakeDatabase(n, settings, library),
+      (settings, n, library, hooks) => new FakeDatabase(n, settings, library, hooks),
       undefined,
     );
   }
@@ -82,8 +84,9 @@ export class FakeDatabase extends WidecolumnBase<FakeClient> {
     name: string,
     settings: WidecolumnSettings<WidecolumnOptions, WidecolumnOptions>,
     library: FakeNative | undefined,
+    hooks?: HookSet<WidecolumnHook>,
   ) {
-    super('fake', name, settings, library);
+    super('fake', name, settings, library, hooks);
     this.hasScan = library?.hasScan ?? true;
   }
 
@@ -195,7 +198,7 @@ export class OtherDatabase extends FakeDatabase {
   static override create(name?: string): FakeSetup {
     return new FakeSetup(
       name,
-      (settings, n, library) => new OtherDatabase(n, settings, library),
+      (settings, n, library, hooks) => new OtherDatabase(n, settings, library, hooks),
       undefined,
     );
   }

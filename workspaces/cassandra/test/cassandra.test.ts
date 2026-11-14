@@ -9,6 +9,7 @@ import {
   sourceHookTool,
   type SourceOpened,
 } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
 import {
   WidecolumnAuthenticationError,
   WidecolumnQueryError,
@@ -30,14 +31,14 @@ import {
 // The server tests run when WIDECOLUMN_CASSANDRA_CONTACT_POINTS is set (localhost:9042), with
 // _LOCAL_DATA_CENTER, _KEYSPACE, _USER and _PASSWORD as the server needs; skipped otherwise. The
 // keyspace is created when it is missing.
-const points = process.env['WIDECOLUMN_CASSANDRA_CONTACT_POINTS'];
-const env = (key: string): string | undefined => process.env[`WIDECOLUMN_CASSANDRA_${key}`];
+const env = testTool.envOf('WIDECOLUMN_CASSANDRA');
+const points = env['contactPoints'];
 const options: WidecolumnCassandraOptions = {
   contactPoints: (points ?? 'localhost').split(';').map((i) => i.trim()),
-  localDataCenter: env('LOCAL_DATA_CENTER') ?? 'datacenter1',
-  keyspace: env('KEYSPACE') ?? 'leyyo_test',
-  user: env('USER'),
-  password: env('PASSWORD'),
+  localDataCenter: env['localDataCenter'] ?? 'datacenter1',
+  keyspace: env['keyspace'] ?? 'leyyo_test',
+  user: env['user'],
+  password: env['password'],
 };
 
 afterEach(() => {
@@ -167,8 +168,6 @@ describe('[3.2] config', () => {
 
 describe('[3.3] hooks', () => {
   const key = { id: 'k1', secret: 'hook-key' };
-  /** Lets the hooks, which run after the work without being awaited, finish. */
-  const flush = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 
   beforeEach(() => {
     // No server: the driver's own open and close are replaced.
@@ -200,7 +199,7 @@ describe('[3.3] hooks', () => {
       })
       .attach();
     await db.connect();
-    await flush();
+    await testTool.flush();
     expect(events[0]).toMatchObject({
       area: 'widecolumn',
       tech: 'cassandra',
@@ -219,15 +218,8 @@ describe('[3.3] hooks', () => {
   });
 
   it('[3.3.2] a hook without a key leaves the secret out and names it in omitted', async () => {
-    const sent: object[] = [];
-    widecolumns.hook({
-      send: (_channel, data) => {
-        sent.push(data);
-        return Promise.resolve();
-      },
-      request: () => Promise.reject(new Error('not used')),
-      consume: () => Promise.resolve(() => Promise.resolve()),
-    });
+    const transport = testTool.transport();
+    widecolumns.hook(transport);
     const db = WidecolumnCassandra.create()
       .configure({
         contactPoints: ['cassandra'],
@@ -238,9 +230,9 @@ describe('[3.3] hooks', () => {
       })
       .attach();
     await db.connect();
-    await flush();
-    expect(sent[0]).toMatchObject({ omitted: ['password'] });
-    expect(JSON.stringify(sent)).not.toContain('the-password');
+    await testTool.flush();
+    expect(transport.sent[0]?.data).toMatchObject({ omitted: ['password'] });
+    expect(JSON.stringify(transport.sent)).not.toContain('the-password');
     await db.close();
   });
 });
@@ -265,7 +257,7 @@ describe('[3.4] execute and the connection', () => {
     };
     vi.spyOn(proto, 'open').mockResolvedValue(native);
     vi.spyOn(proto, 'shut').mockResolvedValue(undefined);
-    config.load({ sources: [{ name: 'test', keys: () => [], get: () => undefined }] });
+    config.load({ sources: [testTool.source()] });
     const db = WidecolumnCassandra.create('cql')
       .configure({ contactPoints: ['cassandra'], localDataCenter: 'dc1', keyspace: 'app' })
       .optional()

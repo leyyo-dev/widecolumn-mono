@@ -73,6 +73,12 @@ standard TC39 decorators, `@leyyo/core` imported first.
 
 - Vitest; tests live in each package's `test/` folder as `*.test.ts`, with hierarchical ids.
 - Test runs are quiet: console output shows only for failing tests.
+- The shared helpers come from `@leyyo/core/testing` (`testTool`: config sources, `codeOf`,
+  `rejectionOf`, `flush`, a recording transport, `envOf` for the keys of a server suite) and
+  `@leyyo/test/vitest` (`guardSuite` for every `guard.test.ts`, `dataSourceContractSuite` for the
+  contract of the area in `workspaces/base/test/contract.test.ts`); they are dev dependencies of
+  the root. The contract runs through the fake driver of the base (`test/fake.ts`); the pool's
+  `$testReset` also forgets the health checks the host registered.
 - Every driver runs the shared suite of `@leyyo/widecolumn/testing` (`widecolumnSuite`). The
   memory database (`WidecolumnMemory`) and HBase (on a fake REST server) run it always; the others
   when their own keys are set (`dsr.7.1`), and are skipped otherwise. Their values are in the

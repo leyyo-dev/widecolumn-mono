@@ -8,13 +8,10 @@ import {
 } from '@leyyo/core';
 import { WidecolumnUnavailableError } from './errors.ts';
 import { widecolumnMetrics } from './metrics.ts';
-import { widecolumns, type WidecolumnPoolImpl } from './pool.ts';
+import { healthChecks, widecolumns, type WidecolumnPoolImpl } from './pool.ts';
 
 // The pool with the methods the package uses itself.
 const databasePool = widecolumns as WidecolumnPoolImpl;
-
-// Names of the health checks registered so far; a check is registered once per process.
-const checked = new Set<string>();
 
 /**
  * Puts the wide-column connections into the lifecycle: they open at bootstrap and close at shutdown.
@@ -65,14 +62,14 @@ export class WidecolumnHost {
     widecolumnMetrics.attach(infra.metrics);
     for (const connection of databasePool.list()) {
       const name = `widecolumn-${connection.name}`;
-      if (!checked.has(name)) {
+      if (!healthChecks.has(name)) {
         infra.health.register({
           name,
           critical: false,
           ...this._connectionOf(connection.name),
           check: () => connection.ping(),
         });
-        checked.add(name);
+        healthChecks.add(name);
       }
     }
   }

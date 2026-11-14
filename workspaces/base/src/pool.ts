@@ -3,6 +3,12 @@ import { WIDECOLUMN_DEFAULT_NAME, type WidecolumnBase } from './base.ts';
 import { widecolumnHooks, type WidecolumnHook } from './hooks.ts';
 
 /**
+ * The names of the health checks the host registered; a check is registered once per process, and
+ * `$testReset` of the pool forgets them. Internal: not exported from the package.
+ */
+export const healthChecks = new Set<string>();
+
+/**
  * A class of wide-column connections, abstract ones included. Only its prototype and name are needed, so
  * classes with a protected constructor (every driver) fit too.
  */
@@ -104,6 +110,7 @@ export class WidecolumnPoolImpl implements WidecolumnPool {
     this._databases.clear();
     this._pending.clear();
     widecolumnHooks.$testReset();
+    healthChecks.clear();
   }
 
   /** Remembers a setup until it is attached. */
