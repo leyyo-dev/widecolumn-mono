@@ -4,6 +4,7 @@ import {
   WidecolumnDatabaseError,
   WidecolumnQueryError,
   WidecolumnQuotaError,
+  WidecolumnTimeoutError,
   WidecolumnUnavailableError,
 } from '@leyyo/widecolumn';
 import en from '../src/assets/i18n/en.json' with { type: 'json' };
@@ -19,6 +20,7 @@ describe('[2.1] en texts', () => {
       WidecolumnDatabaseError,
       WidecolumnQueryError,
       WidecolumnQuotaError,
+      WidecolumnTimeoutError,
       WidecolumnUnavailableError,
     ];
     for (const cls of classes) {

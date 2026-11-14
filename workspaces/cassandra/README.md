@@ -62,7 +62,8 @@ The row methods keep their tables in one shape, a wide row per key:
 `(key text, family text, qualifier text, value blob, PRIMARY KEY ((key), family, qualifier))`.
 A row is one partition, so a `put` is atomic. Rows are spread by a hash of their key, so `scan`
 is refused (`hasScan` is `false`), and families are not checked. The application's own tables are
-reached with `execute(cql, params?)`, prepared, with `?` and an array or `:name` and an object.
+reached with `execute(cql, params?)`, prepared, with `?` and an array or `:name` and an object;
+it is measured (`op` `execute`) and tells an optional connection its state like the row methods.
 The keyspace is required and must exist. `timeoutMs` is the driver's `readTimeout`. `native` is
 the cassandra-driver `Client`.
 

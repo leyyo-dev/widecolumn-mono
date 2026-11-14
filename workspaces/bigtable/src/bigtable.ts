@@ -1,10 +1,11 @@
-import { logger, type HookSet } from '@leyyo/core';
+import type { HookSet } from '@leyyo/core';
 import {
   WidecolumnAuthenticationError,
   WidecolumnBase,
   WidecolumnQueryError,
   WidecolumnQuotaError,
   WidecolumnSetup,
+  WidecolumnTimeoutError,
   WidecolumnUnavailableError,
   type WidecolumnColumn,
   type WidecolumnErrorClass,
@@ -41,8 +42,6 @@ export class WidecolumnBigtableSetup extends WidecolumnSetup<
   WidecolumnBigtableNative
 > {}
 
-const log = logger.named('leyyo.widecolumn.bigtable');
-
 /** The keys of the client's options that the options of the connection set. */
 const OWN_KEYS = ['projectId', 'appProfileId', 'apiEndpoint'] as const;
 
@@ -56,13 +55,13 @@ type RowData = Record<string, Record<string, { value: Uint8Array | string }[]>>;
 const CODES: Readonly<Record<number, WidecolumnErrorClass>> = {
   1: WidecolumnUnavailableError, // cancelled
   3: WidecolumnQueryError, // invalid argument: an unknown family, a value too large
-  4: WidecolumnUnavailableError, // deadline exceeded
+  4: WidecolumnTimeoutError, // deadline exceeded
   5: WidecolumnQueryError, // not found: an unknown table
   6: WidecolumnQueryError, // already exists
   7: WidecolumnAuthenticationError, // permission denied
   8: WidecolumnQuotaError, // resource exhausted
   9: WidecolumnQueryError, // failed precondition
-  10: WidecolumnUnavailableError, // aborted
+  10: WidecolumnTimeoutError, // aborted: the server gave this operation up
   11: WidecolumnQueryError, // out of range
   14: WidecolumnUnavailableError, // unavailable
   16: WidecolumnAuthenticationError, // unauthenticated
@@ -108,11 +107,7 @@ export class WidecolumnBigtable extends WidecolumnBase<Instance, WidecolumnBigta
 
   protected async open(): Promise<Instance> {
     const { projectId, instanceId, appProfileId, apiEndpoint } = this.resolved();
-    for (const key of OWN_KEYS) {
-      if ((this._library as BigtableOptions)[key] !== undefined) {
-        log.warn(`${key} of .native(...) is overridden by the options`, { database: this.name });
-      }
-    }
+    this.warnOverridden(this._library, OWN_KEYS);
     const client: BigtableOptions = {
       ...this._library,
       ...(projectId === undefined ? {} : { projectId }),

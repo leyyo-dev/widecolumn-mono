@@ -6,6 +6,7 @@ import {
   WidecolumnQueryError,
   WidecolumnQuotaError,
   WidecolumnSetup,
+  WidecolumnTimeoutError,
   WidecolumnUnavailableError,
   type WidecolumnColumn,
   type WidecolumnErrorClass,
@@ -56,7 +57,7 @@ const STATUSES: Readonly<Record<number, WidecolumnErrorClass>> = {
   429: WidecolumnQuotaError,
   502: WidecolumnUnavailableError,
   503: WidecolumnUnavailableError,
-  504: WidecolumnUnavailableError,
+  504: WidecolumnTimeoutError,
 };
 
 /** Exceptions of HBase, named in the text of an answer, that mean a wrong request. */
@@ -252,7 +253,11 @@ export class WidecolumnHbase extends WidecolumnBase<
   }
 
   protected errorClassOf(e: unknown): WidecolumnErrorClass | undefined {
-    if (e instanceof HttpClientTimeoutError || e instanceof HttpClientNetworkError) {
+    if (e instanceof HttpClientTimeoutError) {
+      // The timeout of one request: that operation fails, the connection stays up.
+      return WidecolumnTimeoutError;
+    }
+    if (e instanceof HttpClientNetworkError) {
       return WidecolumnUnavailableError;
     }
     if (!(e instanceof BaseError)) {

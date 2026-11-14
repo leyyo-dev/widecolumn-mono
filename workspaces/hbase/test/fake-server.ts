@@ -18,6 +18,9 @@ interface CellSet {
   Row?: { key: string; Cell?: { column: string; $: string }[] }[];
 }
 
+/** A request as the fake keeps it: a streamed body read whole. */
+type WholeRequest = HttpClientRequest & { readonly body?: Uint8Array };
+
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
@@ -28,7 +31,7 @@ const decoder = new TextDecoder();
 export class FakeHbaseServer extends HttpClientProvider<undefined> {
   readonly native = undefined;
   /** The requests it got. */
-  readonly sent: HttpClientRequest[] = [];
+  readonly sent: WholeRequest[] = [];
   /** The tables by name. */
   readonly tables = new Map<string, FakeTable>();
   /** When set, the next request answers it. */
@@ -44,17 +47,16 @@ export class FakeHbaseServer extends HttpClientProvider<undefined> {
     super('fake-hbase', name, options.client);
   }
 
-  send(request: HttpClientRequest): Promise<HttpClientReply> {
+  async send(given: HttpClientRequest): Promise<HttpClientReply> {
+    const request = await this.wholeBody(given);
     this.sent.push(request);
     const next = this.next;
     this.next = undefined;
-    return Promise.resolve(
-      next === undefined ? this._answer(request) : this._text(next.status, next.text),
-    );
+    return next === undefined ? this._answer(request) : this._text(next.status, next.text);
   }
 
   /** The answer of the server to a request. */
-  private _answer(request: HttpClientRequest): HttpClientReply {
+  private _answer(request: WholeRequest): HttpClientReply {
     const url = new URL(request.url);
     const raw = url.pathname.split('/').filter((s) => s !== '');
     const [rawTable, rawRow, rawColumns] = raw;
@@ -89,7 +91,7 @@ export class FakeHbaseServer extends HttpClientProvider<undefined> {
   }
 
   private _schema(
-    request: HttpClientRequest,
+    request: WholeRequest,
     name: string,
     table: FakeTable | undefined,
   ): HttpClientReply {

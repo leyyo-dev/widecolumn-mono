@@ -2,6 +2,7 @@ import {
   BaseError,
   connections,
   DeveloperError,
+  logger,
   sourceSettings,
   type HookSet,
   type SourceSettings,
@@ -12,6 +13,7 @@ import {
   WidecolumnDatabaseError,
   WidecolumnQueryError,
   WidecolumnQuotaError,
+  WidecolumnTimeoutError,
   WidecolumnUnavailableError,
   type WidecolumnErrorClass,
 } from './errors.ts';
@@ -121,6 +123,7 @@ const NAME = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
 const OWN_ERRORS: readonly WidecolumnErrorClass[] = [
   WidecolumnUnavailableError,
   WidecolumnAuthenticationError,
+  WidecolumnTimeoutError,
   WidecolumnQuotaError,
   WidecolumnQueryError,
   WidecolumnDatabaseError,
@@ -239,6 +242,20 @@ export abstract class WidecolumnBase<
     return values as unknown as O;
   }
 
+  /**
+   * Warns once for each of `keys` that `.native(...)` sets too: the options win over it
+   * (`dsr.4.3`).
+   */
+  protected warnOverridden(library: object, keys: readonly string[]): void {
+    for (const key of keys) {
+      if ((library as Record<string, unknown>)[key] !== undefined) {
+        logger
+          .named(this)
+          .warn(`${key} of .native(...) is overridden by the options`, { database: this.name });
+      }
+    }
+  }
+
   /** How long one operation may take, from the options; no limit when missing. */
   protected get timeoutMs(): number | undefined {
     return this.resolved().timeoutMs;
@@ -287,7 +304,7 @@ export abstract class WidecolumnBase<
     }
     // A missing or wrong config is the config's error, never one of the database.
     this.resolved();
-    await this._measureOperation('connect', async () => {
+    await this.measure('connect', async () => {
       try {
         this._native = await this.open();
       } catch (e) {
@@ -340,7 +357,7 @@ export abstract class WidecolumnBase<
    * classes, mapped from the library's error.
    */
   createTable(table: string, families: readonly string[]): Promise<void> {
-    return this._measureOperation('create-table', () => this._makeTable(table, families));
+    return this.measure('create-table', () => this._makeTable(table, families));
   }
 
   /**
@@ -349,7 +366,7 @@ export abstract class WidecolumnBase<
    * classes, mapped from the library's error.
    */
   dropTable(table: string): Promise<void> {
-    return this._measureOperation('drop-table', () => this._removeTable(table));
+    return this.measure('drop-table', () => this._removeTable(table));
   }
 
   /** Creates a table: the work of `createTable`. */
@@ -413,7 +430,7 @@ export abstract class WidecolumnBase<
     key: string,
     options: WidecolumnReadOptions = {},
   ): Promise<WidecolumnRow<WidecolumnValue> | undefined> {
-    return this._measureOperation(
+    return this.measure(
       'find',
       () => this._findRow(table, key, options),
       (row) => row === undefined,
@@ -449,7 +466,7 @@ export abstract class WidecolumnBase<
    * classes, mapped from the library's error.
    */
   put(table: string, key: string, cells: WidecolumnCells): Promise<void> {
-    return this._measureOperation('put', () => this._putRow(table, key, cells));
+    return this.measure('put', () => this._putRow(table, key, cells));
   }
 
   /** Writes the cells of a row: the work of `put`. */
@@ -488,7 +505,7 @@ export abstract class WidecolumnBase<
    * classes, mapped from the library's error.
    */
   delete(table: string, key: string, columns?: readonly string[]): Promise<void> {
-    return this._measureOperation('delete', () => this._deleteRow(table, key, columns));
+    return this.measure('delete', () => this._deleteRow(table, key, columns));
   }
 
   /** Deletes a row or its cells: the work of `delete`. */
@@ -534,7 +551,7 @@ export abstract class WidecolumnBase<
     table: string,
     options: WidecolumnScanOptions = {},
   ): Promise<WidecolumnRow<WidecolumnValue>[]> {
-    return this._measureOperation('scan', () => this._scanRows(table, options));
+    return this.measure('scan', () => this._scanRows(table, options));
   }
 
   /** Reads the rows of a range: the work of `scan`. */
@@ -579,7 +596,7 @@ export abstract class WidecolumnBase<
    * classes, mapped from the library's error.
    */
   ping(): Promise<void> {
-    return this._measureOperation('ping', async () => {
+    return this.measure('ping', async () => {
       const native = this.getOpenNative('ping');
       try {
         await this.check(native);
@@ -686,9 +703,12 @@ export abstract class WidecolumnBase<
   /**
    * Runs an operation and measures it for `widecolumnMetrics`: its count by result and its
    * duration. The labels are the connection and the operation, never a table, a key or a value.
+   * While an optional connection is known to be down it fails at once, and it tells the
+   * connection the result. The row methods use it; a driver's own operation (`execute` of
+   * Cassandra) runs through it too.
    * `isMissing` tells a `not-found` result apart from `ok`.
    */
-  private async _measureOperation<T>(
+  protected async measure<T>(
     op: WidecolumnOperation,
     work: () => Promise<T>,
     isMissing?: (value: T) => boolean,

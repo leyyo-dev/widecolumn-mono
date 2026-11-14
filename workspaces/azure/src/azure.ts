@@ -6,6 +6,7 @@ import {
   WidecolumnQueryError,
   WidecolumnQuotaError,
   WidecolumnSetup,
+  WidecolumnTimeoutError,
   WidecolumnUnavailableError,
   type WidecolumnColumn,
   type WidecolumnErrorClass,
@@ -54,18 +55,27 @@ const STATUSES: Readonly<Record<number, WidecolumnErrorClass>> = {
   401: WidecolumnAuthenticationError,
   403: WidecolumnAuthenticationError,
   404: WidecolumnQueryError, // an unknown table
-  408: WidecolumnUnavailableError,
+  408: WidecolumnTimeoutError,
   409: WidecolumnQueryError,
   412: WidecolumnQueryError,
   413: WidecolumnQueryError, // an entity or a batch too large
   429: WidecolumnQuotaError,
   500: WidecolumnDatabaseError,
   503: WidecolumnQuotaError, // ServerBusy: the throttling of the storage account
-  504: WidecolumnUnavailableError,
+  504: WidecolumnTimeoutError,
 };
 
 /** The actions of one transaction at most. */
 const BATCH = 100;
+
+/** The payload of one transaction at most: 4 MiB, the limit of the service. */
+const BATCH_BYTES = 4 * 1024 * 1024;
+
+/**
+ * What one action adds to a transaction besides its entity: the part's boundary and headers and
+ * the URL, which repeats the keys percent-encoded; generous, so an estimate never falls short.
+ */
+const ACTION_OVERHEAD_BYTES = 1024;
 
 /** The characters a key of the Table service never holds, and `%`, which escapes them. */
 const FORBIDDEN = '/\\#?%';
@@ -222,7 +232,8 @@ export class WidecolumnAzure extends WidecolumnBase<
       return STATUSES[e.statusCode] ?? WidecolumnDatabaseError;
     }
     if (e instanceof Error && e.name === 'AbortError') {
-      return WidecolumnUnavailableError;
+      // The abort signal of timeoutMs: that operation ran out of time.
+      return WidecolumnTimeoutError;
     }
     return undefined;
   }
@@ -273,12 +284,48 @@ export class WidecolumnAzure extends WidecolumnBase<
     return rows.map((r) => ({ key: this._unescape(r.key), cells: r.cells }));
   }
 
-  /** Runs actions of one partition in transactions of at most 100 actions. */
+  /**
+   * Runs actions of one partition in transactions of at most 100 actions and 4 MiB of payload;
+   * an action larger than that alone goes in a transaction of its own, which the service refuses.
+   */
   private async _submit(table: string, actions: readonly TransactionAction[]): Promise<void> {
     const client = this._client(table);
-    for (let at = 0; at < actions.length; at += BATCH) {
-      await client.submitTransaction(actions.slice(at, at + BATCH), this._operation());
+    for (const batch of this._batchesOf(actions)) {
+      await client.submitTransaction(batch, this._operation());
     }
+  }
+
+  /** The actions split into transactions the service takes: by count and by payload. */
+  private _batchesOf(actions: readonly TransactionAction[]): TransactionAction[][] {
+    const batches: TransactionAction[][] = [];
+    let batch: TransactionAction[] = [];
+    let bytes = 0;
+    for (const action of actions) {
+      const size = this._sizeOf(action);
+      if (batch.length > 0 && (batch.length === BATCH || bytes + size > BATCH_BYTES)) {
+        batches.push(batch);
+        batch = [];
+        bytes = 0;
+      }
+      batch.push(action);
+      bytes += size;
+    }
+    if (batch.length > 0) {
+      batches.push(batch);
+    }
+    return batches;
+  }
+
+  /**
+   * The bytes an action adds to the payload of a transaction, estimated from above: its keys
+   * (in the JSON and percent-encoded in the URL), its value in base64, and the overhead.
+   */
+  private _sizeOf(action: TransactionAction): number {
+    const entity = action[1] as Partial<CellEntity>;
+    const keys =
+      Buffer.byteLength(entity.partitionKey ?? '') + Buffer.byteLength(entity.rowKey ?? '');
+    const value = entity.value === undefined ? 0 : Math.ceil(entity.value.byteLength / 3) * 4;
+    return ACTION_OVERHEAD_BYTES + keys * 4 + value;
   }
 
   /** The filter of the columns on `RowKey`; empty for every column. */

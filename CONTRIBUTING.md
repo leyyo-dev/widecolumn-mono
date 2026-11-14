@@ -16,7 +16,9 @@ drivers. The developer tools (version, commit, publish, banner) come from the gl
   `bigtable`, `azureTables`).
 - HBase sends HTTP through `@leyyo/http` (a peer dependency); the application attaches an
   http-client provider (`@leyyo/http-axios`). Its tests attach a fake REST server.
-- No package reads environment variables; the application passes the options.
+- Every driver has a config class (`Widecolumn{Driver}Config`, `WIDECOLUMN_{DRIVER}_*`), an
+  on-demand section read only when a connection is configured with it (`dsr.3.6`); the base
+  package reads no environment variable, and options given in code read none either.
 - There is no `widecolumn-contracts` and no `widecolumn-types`.
 - Inside this repository packages resolve to their source through the `@leyyo/widecolumn-mono`
   condition (tsconfig `customConditions`, Vitest `resolve.conditions`), in builds to `dist/`.
@@ -35,6 +37,8 @@ standard TC39 decorators, `@leyyo/core` imported first.
   and closes them with the lifecycle.
 - A driver reads its options (`this.resolved()`, `this.timeoutMs`) when it opens, never in its
   constructor: a config is read at bootstrap, after the load.
+- A driver that sets fields of its library's options warns about the same fields of
+  `.native(...)` with `warnOverridden(library, keys)` of the base (`dsr.4.3`: the options win).
 - A driver implements the row methods (`readRow`, `writeRow`, `removeRow`, `scanRows`), the table
   methods (`makeTable`, `removeTable`) and `check` for `ping`; the base checks the arguments,
   encodes and decodes the values and filters the cells. It maps the errors of its library to the

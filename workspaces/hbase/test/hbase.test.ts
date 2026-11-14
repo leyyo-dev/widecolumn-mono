@@ -5,10 +5,12 @@ import {
   WidecolumnDatabaseError,
   WidecolumnQueryError,
   WidecolumnQuotaError,
+  WidecolumnTimeoutError,
   WidecolumnUnavailableError,
   widecolumns,
 } from '@leyyo/widecolumn';
 import { widecolumnSuite } from '@leyyo/widecolumn/testing';
+import { HttpClientNetworkError, HttpClientTimeoutError } from '@leyyo/http';
 import { AxiosProvider } from '@leyyo/http-axios';
 import { WIDECOLUMN_HBASE_CONFIG, WidecolumnHbase } from '@leyyo/widecolumn-hbase';
 import { FakeHbaseServer } from './fake-server.ts';
@@ -57,6 +59,10 @@ describe.skipIf(url !== undefined)('[3] HBase on a fake REST server', () => {
   });
 
   describe('[3.7] requests', () => {
+    afterEach(() => {
+      widecolumns.$testReset();
+    });
+
     it('[3.7.1] sends keys and columns encoded, values in Base64, and no correlation id', async () => {
       const db = WidecolumnHbase.create('requests')
         .configure({ url: 'http://hbase:8080', namespace: 'app' })
@@ -83,7 +89,6 @@ describe.skipIf(url !== undefined)('[3] HBase on a fake REST server', () => {
       expect(server.tables.has('app:t')).toBe(true);
       const headers = Object.keys(server.sent.at(-1)?.headers ?? {}).map((k) => k.toLowerCase());
       expect(headers).not.toContain('correlation-id');
-      widecolumns.$testReset();
     });
 
     it('[3.7.2] maps the exceptions named in the answer, then the HTTP status', async () => {
@@ -99,13 +104,14 @@ describe.skipIf(url !== undefined)('[3] HBase on a fake REST server', () => {
         [400, 'Bad request', WidecolumnQueryError],
         [401, 'Unauthorized', WidecolumnAuthenticationError],
         [503, 'Service unavailable', WidecolumnUnavailableError],
+        [504, 'Gateway timeout', WidecolumnTimeoutError],
+        [403, 'Forbidden', WidecolumnAuthenticationError],
         [500, 'Internal error', WidecolumnDatabaseError],
       ];
       for (const [status, text, cls] of cases) {
         server.next = { status, text };
         await expect(db.ping(), text).rejects.toThrow(cls);
       }
-      widecolumns.$testReset();
     });
 
     it('[3.7.3] the user and the password of the options go as Basic auth', async () => {
@@ -116,7 +122,14 @@ describe.skipIf(url !== undefined)('[3] HBase on a fake REST server', () => {
       const headers = Object.entries(server.sent.at(-1)?.headers ?? {});
       const auth = headers.find(([k]) => k.toLowerCase() === 'authorization')?.[1];
       expect(auth).toBe(`Basic ${Buffer.from('ada:secret').toString('base64')}`);
-      widecolumns.$testReset();
+    });
+
+    it('[3.7.4] a request over its timeout fails that call; only a network failure is unavailable', () => {
+      const db = WidecolumnHbase.create('timeouts')
+        .configure({ url: 'http://hbase:8080' })
+        .attach();
+      expect(db.mapError(new HttpClientTimeoutError())).toBeInstanceOf(WidecolumnTimeoutError);
+      expect(db.mapError(new HttpClientNetworkError())).toBeInstanceOf(WidecolumnUnavailableError);
     });
   });
 });

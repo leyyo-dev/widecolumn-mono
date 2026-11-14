@@ -1,9 +1,18 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { config, DeveloperError, envSource, sourceHookTool, type SourceOpened } from '@leyyo/core';
+import {
+  config,
+  connections,
+  DeveloperError,
+  envSource,
+  sourceHookTool,
+  type SourceOpened,
+} from '@leyyo/core';
 import {
   WidecolumnAuthenticationError,
   WidecolumnQueryError,
+  WidecolumnHost,
   WidecolumnQuotaError,
+  WidecolumnTimeoutError,
   WidecolumnUnavailableError,
   widecolumns,
 } from '@leyyo/widecolumn';
@@ -90,14 +99,16 @@ describe('[3.1] Cassandra without a server', () => {
     const codes = types.responseErrorCodes;
     const cases: [Error, unknown][] = [
       [new errors.NoHostAvailableError({}), WidecolumnUnavailableError],
-      [new errors.OperationTimedOutError('slow'), WidecolumnUnavailableError],
+      [new errors.OperationTimedOutError('slow'), WidecolumnTimeoutError],
       [new errors.AuthenticationError('no'), WidecolumnAuthenticationError],
       [new errors.ArgumentError('bad'), WidecolumnQueryError],
       [new errors.ResponseError(codes.syntaxError, 'x'), WidecolumnQueryError],
       [new errors.ResponseError(codes.invalid, 'unconfigured table'), WidecolumnQueryError],
       [new errors.ResponseError(codes.unauthorized, 'x'), WidecolumnAuthenticationError],
       [new errors.ResponseError(codes.overloaded, 'x'), WidecolumnQuotaError],
-      [new errors.ResponseError(codes.readTimeout, 'x'), WidecolumnUnavailableError],
+      [new errors.ResponseError(codes.readTimeout, 'x'), WidecolumnTimeoutError],
+      [new errors.ResponseError(codes.writeTimeout, 'x'), WidecolumnTimeoutError],
+      [new errors.ResponseError(codes.unavailableException, 'x'), WidecolumnTimeoutError],
     ];
     for (const [error, cls] of cases) {
       expect(db.mapError(error), error.message).toBeInstanceOf(cls);
@@ -228,5 +239,45 @@ describe('[3.3] hooks', () => {
     expect(sent[0]).toMatchObject({ omitted: ['password'] });
     expect(JSON.stringify(sent)).not.toContain('the-password');
     await db.close();
+  });
+});
+
+describe('[3.4] execute and the connection', () => {
+  afterEach(() => {
+    connections.$testReset();
+    widecolumns.$testReset();
+    config.$testReset();
+    vi.restoreAllMocks();
+  });
+
+  it('[3.4.1] execute tells the connection its result, like the row methods', async () => {
+    const { errors } = cassandra;
+    let next: Error | undefined;
+    const native = {
+      execute: () => (next === undefined ? Promise.resolve({ rows: [] }) : Promise.reject(next)),
+    };
+    const proto = WidecolumnCassandra.prototype as unknown as {
+      open(): Promise<unknown>;
+      shut(native: unknown): Promise<void>;
+    };
+    vi.spyOn(proto, 'open').mockResolvedValue(native);
+    vi.spyOn(proto, 'shut').mockResolvedValue(undefined);
+    config.load({ sources: [{ name: 'test', keys: () => [], get: () => undefined }] });
+    const db = WidecolumnCassandra.create('cql')
+      .configure({ contactPoints: ['cassandra'], localDataCenter: 'dc1', keyspace: 'app' })
+      .optional()
+      .attach();
+    const host = new WidecolumnHost();
+    await host.connect();
+    next = new errors.OperationTimedOutError('slow');
+    await expect(db.execute('SELECT 1')).rejects.toBeInstanceOf(WidecolumnTimeoutError);
+    expect(connections.find('widecolumn', 'cql')?.isUp).toBe(true);
+    next = new errors.NoHostAvailableError({});
+    await expect(db.execute('SELECT 1')).rejects.toBeInstanceOf(WidecolumnUnavailableError);
+    expect(connections.find('widecolumn', 'cql')?.isUp).toBe(false);
+    // Down: the next statement fails at once, without reaching the driver.
+    next = undefined;
+    await expect(db.execute('SELECT 1')).rejects.toBeInstanceOf(WidecolumnUnavailableError);
+    await host.close();
   });
 });

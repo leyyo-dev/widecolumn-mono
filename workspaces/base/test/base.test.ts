@@ -10,7 +10,7 @@ import {
   widecolumns,
   type WidecolumnBase,
 } from '@leyyo/widecolumn';
-import { FakeDatabase, FakeLibraryError, OtherDatabase } from './fake.ts';
+import { FakeDatabase, fakeLibraryError, OtherDatabase } from './fake.ts';
 
 /** The key of a developer error, or `undefined` for anything else. */
 function codeOf(call: () => unknown): string | undefined {
@@ -133,7 +133,7 @@ describe('[3.3] host', () => {
 
   it('[3.3.3] a connection that cannot open stops the bootstrap with a mapped error', async () => {
     const db = FakeDatabase.create('broken').configure({}).attach();
-    db.failOpen = new FakeLibraryError('other', 'refused');
+    db.failOpen = fakeLibraryError('other', 'refused');
     const error = await errorOf(new WidecolumnHost().connect());
     expect(error).toBeInstanceOf(WidecolumnDatabaseError);
     expect((error as WidecolumnDatabaseError).params).toMatchObject({
@@ -315,7 +315,7 @@ describe('[3.6] scan', () => {
 describe('[3.7] errors', () => {
   it('[3.7.1] maps the errors of the library, the original as the cause', async () => {
     const db = await opened();
-    const original = new FakeLibraryError('quota', 'too many requests');
+    const original = fakeLibraryError('quota', 'too many requests');
     db.native.next = original;
     const error = await errorOf(db.put('t', 'k', { f: { q: 'v' } }));
     expect(error).toBeInstanceOf(WidecolumnQuotaError);
@@ -337,7 +337,7 @@ describe('[3.7] errors', () => {
       ['ping', () => db.ping()],
     ];
     for (const [op, call] of calls) {
-      db.native.next = new FakeLibraryError('query');
+      db.native.next = fakeLibraryError('query');
       const error = await errorOf(call());
       expect(error, op).toBeInstanceOf(WidecolumnQueryError);
       expect((error as WidecolumnQueryError).params['op']).toBe(op);
@@ -346,8 +346,8 @@ describe('[3.7] errors', () => {
 
   it('[3.7.3] an unknown error is WidecolumnDatabaseError; an error of the platform stays', () => {
     const db = FakeDatabase.create().configure({}).attach();
-    expect(db.mapError(new FakeLibraryError('other'))).toBeInstanceOf(WidecolumnDatabaseError);
-    expect(db.mapError(new FakeLibraryError('other')).params['op']).toBe('native');
+    expect(db.mapError(fakeLibraryError('other'))).toBeInstanceOf(WidecolumnDatabaseError);
+    expect(db.mapError(fakeLibraryError('other')).params['op']).toBe('native');
     const own = new WidecolumnUnavailableError({ database: 'x', op: 'y' });
     expect(db.mapError(own)).toBe(own);
     const developer = new DeveloperError('x.y', 'z');

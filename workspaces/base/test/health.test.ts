@@ -4,12 +4,15 @@ import '@leyyo/app-infra';
 import { health } from '@leyyo/app-infra';
 import {
   InjectWidecolumn,
+  WidecolumnAuthenticationError,
   WidecolumnHost,
+  WidecolumnQuotaError,
+  WidecolumnTimeoutError,
   WidecolumnUnavailableError,
   widecolumns,
   type WidecolumnBase,
 } from '@leyyo/widecolumn';
-import { FakeDatabase, FakeLibraryError } from './fake.ts';
+import { FakeDatabase, fakeLibraryError, type FakeLibraryError } from './fake.ts';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -42,7 +45,7 @@ describe('[5.1] health checks', () => {
     vi.useFakeTimers();
     config.load({ sources: [{ name: 'test', keys: () => [], get: () => undefined }] });
     const cache = FakeDatabase.create('cache').configure({}).optional().attach();
-    cache.failOpen = new FakeLibraryError('unavailable', 'refused');
+    cache.failOpen = fakeLibraryError('unavailable', 'refused');
     const host = new WidecolumnHost();
     await host.connect();
     expect((await health.check()).components['widecolumn-cache']).toMatchObject({
@@ -61,7 +64,7 @@ describe('[5.1] health checks', () => {
   it('[5.1.4] a required connection that cannot open stops the start', async () => {
     config.load({ sources: [{ name: 'test', keys: () => [], get: () => undefined }] });
     const main = FakeDatabase.create('required').configure({}).attach();
-    main.failOpen = new FakeLibraryError('unavailable', 'refused');
+    main.failOpen = fakeLibraryError('unavailable', 'refused');
     await expect(new WidecolumnHost().connect()).rejects.toBeInstanceOf(WidecolumnUnavailableError);
   });
 
@@ -79,6 +82,28 @@ describe('[5.1] health checks', () => {
       required: true,
       usedBy: ['ProfileRepo'],
     });
+    await host.close();
+  });
+
+  it('[5.1.6] a refused right, a timeout or throttling fails that call only; the connection stays up', async () => {
+    config.load({ sources: [{ name: 'test', keys: () => [], get: () => undefined }] });
+    const cache = FakeDatabase.create('cache').configure({}).optional().attach();
+    const host = new WidecolumnHost();
+    await host.connect();
+    const cases: [FakeLibraryError, unknown, number | undefined][] = [
+      [fakeLibraryError('auth', 'permission denied'), WidecolumnAuthenticationError, undefined],
+      [fakeLibraryError('timeout', 'read timeout'), WidecolumnTimeoutError, 504],
+      [fakeLibraryError('quota', 'throttled'), WidecolumnQuotaError, 504],
+    ];
+    for (const [error, cls, status] of cases) {
+      cache.native.next = error;
+      const failure = await cache.find('profiles', 'k1').catch((e: unknown) => e);
+      expect(failure, error.message).toBeInstanceOf(cls);
+      expect(failure, error.message).not.toBeInstanceOf(WidecolumnUnavailableError);
+      expect((failure as WidecolumnTimeoutError).params['$status'], error.message).toBe(status);
+      expect(connections.find('widecolumn', 'cache')?.isUp, error.message).toBe(true);
+    }
+    await cache.find('profiles', 'k1');
     await host.close();
   });
 });

@@ -5,6 +5,41 @@ import jsdoc from 'eslint-plugin-jsdoc';
 import { defineConfig } from 'eslint/config';
 import tseslint from 'typescript-eslint';
 
+const NATIVE_ERROR =
+  '/^(Error|TypeError|RangeError|SyntaxError|ReferenceError|EvalError|URIError|AggregateError)$/';
+const PLAIN_VALUE = ':matches(Literal, TemplateLiteral, ObjectExpression, ArrayExpression)';
+const NEW_NATIVE_ERROR = {
+  selector: `:matches(NewExpression, CallExpression)[callee.name=${NATIVE_ERROR}]`,
+  message: 'Never create native errors; use DeveloperError or an error class of @leyyo/core.',
+};
+const ERROR_RULES = [
+  {
+    selector: `:matches(ClassDeclaration, ClassExpression)[superClass.name=${NATIVE_ERROR}]`,
+    message: 'Extend BaseError or an HTTP error class of @leyyo/core, never a native error.',
+  },
+  {
+    selector: `ThrowStatement > ${PLAIN_VALUE}`,
+    message: 'Throw an error of @leyyo/core, never a plain value.',
+  },
+  {
+    selector: `CallExpression[callee.object.name='Promise'][callee.property.name='reject'] > ${PLAIN_VALUE}`,
+    message: 'Reject with an error of @leyyo/core, never a plain value.',
+  },
+];
+// A $test method may call others, and a package registers its resets with testResets.register(...).
+const TEST_ONLY_CALL = {
+  selector: [
+    'CallExpression[callee.property.name=/^\\$test/]',
+    ':not(',
+    'MethodDefinition[key.name=/^\\$test/] CallExpression,',
+    'Property[key.name=/^\\$test/] CallExpression,',
+    "CallExpression[callee.object.name='testResets'][callee.property.name='register'] CallExpression",
+    ')',
+  ].join(''),
+  message: 'Only tests call $test methods.',
+};
+const ASSERT_MESSAGE = 'node:assert throws native errors; only tests use it.';
+
 export default defineConfig(
   {
     ignores: ['**/dist/', '**/coverage/', '**/src/assets/', '**/node_modules/'],
@@ -26,6 +61,15 @@ export default defineConfig(
       '@typescript-eslint/switch-exhaustiveness-check': 'error',
       // In a decorator-based platform, empty classes that carry decorators (e.g. @Injectable) are legitimate.
       '@typescript-eslint/no-extraneous-class': ['error', { allowWithDecorator: true }],
+      // No native errors (the leyyo `err` rule).
+      'no-restricted-syntax': ['error', NEW_NATIVE_ERROR, TEST_ONLY_CALL, ...ERROR_RULES],
+      'no-restricted-imports': [
+        'error',
+        ...['assert', 'assert/strict', 'node:assert', 'node:assert/strict'].map((name) => ({
+          name,
+          message: ASSERT_MESSAGE,
+        })),
+      ],
     },
   },
   {
@@ -61,6 +105,15 @@ export default defineConfig(
   {
     files: ['**/test/**/*.ts'],
     ...vitest.configs.recommended,
+  },
+  {
+    // Tests and the testing entry points may create native errors (standing in for third-party
+    // code) and call $test methods.
+    files: ['**/test/**/*.ts', '**/src/testing/**/*.ts'],
+    rules: {
+      'no-restricted-syntax': ['error', ...ERROR_RULES],
+      'no-restricted-imports': 'off',
+    },
   },
   {
     // Every describe/it/test title starts with its id, e.g. `[1.4]` or `[1.4.2]`.

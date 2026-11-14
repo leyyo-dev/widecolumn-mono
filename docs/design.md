@@ -128,7 +128,7 @@ await db.scan('users', { start: 'user-1', end: 'user-5' }); // start inclusive, 
 - A value is a text (UTF-8) or bytes; reads give text, or bytes with `as: 'bytes'`.
 - A column is `family` or `family:qualifier`; a family name has no `:`.
 - `put` adds cells and overwrites only its own; one `put` is one atomic write of the row where
-  the database writes a row so (all four do, Azure up to 100 cells).
+  the database writes a row so (all four do, Azure up to 100 cells and 4 MiB of payload).
 - Reads give the latest value of a cell; families keep one version.
 - `scan` reads rows in the order of the UTF-8 bytes of their keys, at most `limit` (100 by
   default); rows without cells of the columns asked for are left out.
@@ -149,16 +149,22 @@ How each database holds the model:
 
 One class per kind (`err.1.2`), in `@leyyo/widecolumn`; no class carries a code (`err.1.1`).
 
-| Class                           | Extends                   | When                                                          |
-| ------------------------------- | ------------------------- | ------------------------------------------------------------- |
-| `WidecolumnUnavailableError`    | `ServiceUnavailableError` | the server cannot be reached, the connection broke, a timeout |
-| `WidecolumnAuthenticationError` | `ServiceUnavailableError` | the credentials were refused or have no right                 |
-| `WidecolumnQuotaError`          | `TooManyRequestsError`    | a rate limit, a quota, throttling                             |
-| `WidecolumnQueryError`          | `BaseError`               | an unknown table or family, a wrong key, value or CQL         |
-| `WidecolumnDatabaseError`       | `BaseError`               | any other failure of the database or its library              |
+| Class                           | Extends                   | When                                                           |
+| ------------------------------- | ------------------------- | -------------------------------------------------------------- |
+| `WidecolumnUnavailableError`    | `ServiceUnavailableError` | the server cannot be reached, the connection broke             |
+| `WidecolumnAuthenticationError` | `BaseError` (500)         | the credentials were refused or have no right: a setup problem |
+| `WidecolumnTimeoutError`        | `GatewayTimeoutError`     | one operation timed out, too few replicas, aborted             |
+| `WidecolumnQuotaError`          | `GatewayTimeoutError`     | a rate limit, a quota, throttling of the server                |
+| `WidecolumnQueryError`          | `BaseError`               | an unknown table or family, a wrong key, value or CQL          |
+| `WidecolumnDatabaseError`       | `BaseError`               | any other failure of the database or its library               |
 
 Params: `database` (the connection name) and `op` (`find`, `put`, `delete`, `scan`,
 `createTable`, `dropTable`, `ping`, `connect`, `close`, `execute`). Never the values of the cells.
+
+Only `WidecolumnUnavailableError` marks an optional connection down (2026-11-14); the other
+classes fail that call only. Throttling is a 504 like a timeout, never a 429: the service's own
+dependency throttled it, not its caller. Cassandra's `execute` is measured and reported like the
+row methods (the operation `execute`).
 
 ## 9. Tests
 

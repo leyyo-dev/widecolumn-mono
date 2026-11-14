@@ -67,9 +67,11 @@ options. A config is on demand: importing a driver makes no key required.
 | `native`, `mapError(e, op?)`                               | the library's client, and its errors mapped to the classes below            |
 | `widecolumns.get(name?)`, `widecolumns.get(Class, name?)`  | the connection of a name, typed by its class                                |
 
-Errors: `WidecolumnUnavailableError` and `WidecolumnAuthenticationError` (503),
-`WidecolumnQuotaError` (429), `WidecolumnQueryError` and `WidecolumnDatabaseError` for anything
-else. The original error is the cause.
+Errors: `WidecolumnUnavailableError` (503: the server cannot be reached, the connection broke),
+`WidecolumnTimeoutError` (504: one operation timed out or was given up), `WidecolumnQuotaError`
+(504: the server throttled it), `WidecolumnAuthenticationError` (500: refused credentials or a
+missing right, a setup problem), `WidecolumnQueryError` and `WidecolumnDatabaseError` for
+anything else. The original error is the cause.
 
 ## Hooks
 
@@ -116,8 +118,8 @@ WidecolumnBigtable.named('events').configure(EVENTS_CONFIG).optional();
 
 When it cannot open, it is logged once as down (`connections` of `@leyyo/core`) and tried again
 in the background; its operations fail at once with `WidecolumnUnavailableError` until it is
-back, logged once too. An operation that fails with `WidecolumnUnavailableError` (or
-`WidecolumnAuthenticationError`) marks it down the same way. Its health check shows
+back, logged once too. An operation that fails with `WidecolumnUnavailableError` marks it down
+the same way; the other classes fail that call only. Its health check shows
 `required: false`, and `usedBy` lists the classes that inject it (`@InjectWidecolumn`).
 
 ## Health and metrics
@@ -162,10 +164,11 @@ The error classes the package defines.
 
 | Error                           | Extends                   | Message                                                                               |
 | ------------------------------- | ------------------------- | ------------------------------------------------------------------------------------- |
-| `WidecolumnAuthenticationError` | `ServiceUnavailableError` | Wide-column database {{database}} refused the credentials ({{op}})                    |
+| `WidecolumnAuthenticationError` | `BaseError`               | Wide-column database {{database}} refused the credentials or a right ({{op}})         |
 | `WidecolumnDatabaseError`       | `BaseError`               | Wide-column database {{database}} failed ({{op}})                                     |
 | `WidecolumnQueryError`          | `BaseError`               | Wide-column database {{database}} could not run the operation ({{op}})                |
-| `WidecolumnQuotaError`          | `TooManyRequestsError`    | Wide-column database {{database}} refused the operation: a limit was reached ({{op}}) |
+| `WidecolumnQuotaError`          | `GatewayTimeoutError`     | Wide-column database {{database}} refused the operation: a limit was reached ({{op}}) |
+| `WidecolumnTimeoutError`        | `GatewayTimeoutError`     | Wide-column database {{database}} did not finish the operation in time ({{op}})       |
 | `WidecolumnUnavailableError`    | `ServiceUnavailableError` | Wide-column database {{database}} is unavailable ({{op}})                             |
 
 ## Developer error codes

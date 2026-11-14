@@ -5,6 +5,7 @@ import {
   WidecolumnDatabaseError,
   WidecolumnQueryError,
   WidecolumnQuotaError,
+  WidecolumnTimeoutError,
   WidecolumnUnavailableError,
   widecolumns,
 } from '@leyyo/widecolumn';
@@ -57,7 +58,8 @@ describe('[4.1] Bigtable without a server', () => {
       [7, WidecolumnAuthenticationError],
       [16, WidecolumnAuthenticationError],
       [8, WidecolumnQuotaError],
-      [4, WidecolumnUnavailableError],
+      [4, WidecolumnTimeoutError],
+      [10, WidecolumnTimeoutError],
       [14, WidecolumnUnavailableError],
       [13, WidecolumnDatabaseError],
     ];

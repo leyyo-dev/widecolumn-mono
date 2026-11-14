@@ -47,7 +47,8 @@ await carts.put('carts', 'user-1', { items: { 'sku-42': '2' } });
 
 A cell is an entity: the row key is its `PartitionKey`, `family:qualifier` its `RowKey`, the bytes
 its `value` property (64 KiB at most). Rows sort by `PartitionKey`, so `scan` works. A `put` of up
-to 100 cells is one transaction of the partition, a larger one several. `/ \ # ?`, the control
+to 100 cells and 4 MiB of payload (values in base64) is one transaction of the partition, a larger
+one several. `/ \ # ?`, the control
 characters and `%` are escaped in keys as `%XX`, so a range over them may sort differently. Tables
 have no families; they are not checked. `timeoutMs` is an abort signal on every call. `native` is
 the `TableServiceClient`. For Azurite, pass `.native({ allowInsecureConnection: true })`; `.native(...)` takes the client

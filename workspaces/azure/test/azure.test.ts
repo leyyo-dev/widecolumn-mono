@@ -5,6 +5,7 @@ import {
   WidecolumnDatabaseError,
   WidecolumnQueryError,
   WidecolumnQuotaError,
+  WidecolumnTimeoutError,
   WidecolumnUnavailableError,
   widecolumns,
 } from '@leyyo/widecolumn';
@@ -66,7 +67,8 @@ describe('[3.1] Azure Table Storage without a server', () => {
       [403, WidecolumnAuthenticationError],
       [429, WidecolumnQuotaError],
       [503, WidecolumnQuotaError],
-      [504, WidecolumnUnavailableError],
+      [504, WidecolumnTimeoutError],
+      [408, WidecolumnTimeoutError],
       [502, WidecolumnDatabaseError],
       [undefined, WidecolumnUnavailableError],
     ];
@@ -77,7 +79,41 @@ describe('[3.1] Azure Table Storage without a server', () => {
       expect(db.mapError(error), String(statusCode)).toBeInstanceOf(cls);
     }
     const aborted = Object.assign(new Error('aborted'), { name: 'AbortError' });
-    expect(db.mapError(aborted)).toBeInstanceOf(WidecolumnUnavailableError);
+    expect(db.mapError(aborted)).toBeInstanceOf(WidecolumnTimeoutError);
+  });
+
+  it('[3.1.2] a put splits its transactions by 100 actions and by 4 MiB of payload', async () => {
+    const proto = WidecolumnAzure.prototype as unknown as {
+      open(): Promise<unknown>;
+      shut(native: unknown): Promise<void>;
+    };
+    vi.spyOn(proto, 'open').mockResolvedValue({});
+    vi.spyOn(proto, 'shut').mockResolvedValue(undefined);
+    const batches: unknown[][] = [];
+    vi.spyOn(azureTables.TableClient.prototype, 'submitTransaction').mockImplementation(
+      (actions) => {
+        batches.push([...actions]);
+        return Promise.resolve({} as never);
+      },
+    );
+    const db = WidecolumnAzure.create('batches')
+      .configure({ connectionString: 'UseDevelopmentStorage=true' })
+      .attach();
+    await db.connect();
+    // A hundred values of 60 KiB (a property holds 64 KiB at most): base64 makes each 80 KiB, so
+    // 100 of them are over 4 MiB and only 50 go in one transaction.
+    const big = new Uint8Array(60 * 1024);
+    await db.put('files', 'k1', {
+      f: Object.fromEntries(Array.from({ length: 100 }, (_v, i) => [`q${String(i)}`, big])),
+    });
+    expect(batches.map((b) => b.length)).toEqual([50, 50]);
+    batches.length = 0;
+    await db.put('files', 'k2', {
+      f: Object.fromEntries(Array.from({ length: 150 }, (_v, i) => [`q${String(i)}`, 'x'])),
+    });
+    expect(batches.map((b) => b.length)).toEqual([100, 50]);
+    await db.close();
+    vi.restoreAllMocks();
   });
 });
 

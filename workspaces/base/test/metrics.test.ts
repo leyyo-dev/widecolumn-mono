@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { config } from '@leyyo/core';
 import { MetricsService } from '@leyyo/app-infra';
 import { widecolumnMetrics, widecolumns } from '@leyyo/widecolumn';
-import { FakeDatabase, FakeLibraryError } from './fake.ts';
+import { FakeDatabase, fakeLibraryError } from './fake.ts';
 
 afterEach(() => {
   widecolumnMetrics.$testReset();
@@ -25,7 +25,7 @@ describe('[7.1] metrics', () => {
     db.native.next = { key: 'user-42', cells: { profile: { name: bytes.encode('Ada') } } };
     await db.find('people', 'user-42');
     await db.find('people', 'user-43');
-    db.native.next = new FakeLibraryError('query', 'no such table');
+    db.native.next = fakeLibraryError('query', 'no such table');
     await expect(db.find('missing', 'user-44')).rejects.toThrow();
     await db.scan('people', { prefix: 'user-' });
     await db.delete('people', 'user-42');

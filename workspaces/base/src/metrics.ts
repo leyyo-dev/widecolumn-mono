@@ -26,10 +26,18 @@ export interface MetricFactory {
 
 /** An operation of a wide-column connection that is measured. */
 export type WidecolumnOperation =
-  'connect' | 'create-table' | 'drop-table' | 'find' | 'put' | 'delete' | 'scan' | 'ping';
+  | 'connect'
+  | 'create-table'
+  | 'drop-table'
+  | 'find'
+  | 'put'
+  | 'delete'
+  | 'scan'
+  | 'ping'
+  | 'execute';
 
 /** How an operation ended; `not-found` when `find` found no row. */
-export type OperationResult = 'ok' | 'not-found' | 'error';
+export type WidecolumnOperationResult = 'ok' | 'not-found' | 'error';
 
 /**
  * The Prometheus metrics of the wide-column connections. Nothing is measured until the host
@@ -42,7 +50,7 @@ export interface WidecolumnMetrics {
   measured(
     connection: string,
     op: WidecolumnOperation,
-    result: OperationResult,
+    result: WidecolumnOperationResult,
     seconds: number,
   ): void;
   /** Only for tests: forgets the metrics, so another factory can be attached. */
@@ -72,7 +80,7 @@ class WidecolumnMetricsImpl implements WidecolumnMetrics {
   measured(
     connection: string,
     op: WidecolumnOperation,
-    result: OperationResult,
+    result: WidecolumnOperationResult,
     seconds: number,
   ): void {
     this._operations?.inc({ connection, op, result });

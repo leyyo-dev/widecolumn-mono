@@ -1,8 +1,10 @@
 import {
+  WidecolumnAuthenticationError,
   WidecolumnBase,
   WidecolumnQueryError,
   WidecolumnQuotaError,
   WidecolumnSetup,
+  WidecolumnTimeoutError,
   WidecolumnUnavailableError,
   type WidecolumnColumn,
   type WidecolumnErrorClass,
@@ -30,14 +32,23 @@ export interface FakeClient {
   isClosed: boolean;
 }
 
-/** An error of the fake library, with the kind the fake maps it by. */
-export class FakeLibraryError extends Error {
-  readonly kind: 'query' | 'quota' | 'unavailable' | 'other';
+/** The kinds of error the fake library throws; the fake driver maps them. */
+export type FakeKind = 'query' | 'quota' | 'unavailable' | 'auth' | 'timeout' | 'other';
 
-  constructor(kind: 'query' | 'quota' | 'unavailable' | 'other', message = '') {
-    super(message);
-    this.kind = kind;
-  }
+/** An error of the fake library, with the kind the fake maps it by: a native error, like a library's. */
+export type FakeLibraryError = Error & {
+  readonly name: 'FakeLibraryError';
+  readonly kind: FakeKind;
+};
+
+/** Creates an error of the fake library. */
+export function fakeLibraryError(kind: FakeKind, message = ''): FakeLibraryError {
+  return Object.assign(new Error(message), { name: 'FakeLibraryError' as const, kind });
+}
+
+/** Whether `e` is an error of the fake library; matched by its name, like a library's class. */
+function isFakeLibraryError(e: unknown): e is FakeLibraryError {
+  return e instanceof Error && e.name === 'FakeLibraryError';
 }
 
 /** What `.native(...)` gives the fake driver. */
@@ -152,7 +163,7 @@ export class FakeDatabase extends WidecolumnBase<FakeClient> {
   }
 
   protected errorClassOf(e: unknown): WidecolumnErrorClass | undefined {
-    if (!(e instanceof FakeLibraryError)) {
+    if (!isFakeLibraryError(e)) {
       return undefined;
     }
     return e.kind === 'query'
@@ -161,7 +172,11 @@ export class FakeDatabase extends WidecolumnBase<FakeClient> {
         ? WidecolumnQuotaError
         : e.kind === 'unavailable'
           ? WidecolumnUnavailableError
-          : undefined;
+          : e.kind === 'auth'
+            ? WidecolumnAuthenticationError
+            : e.kind === 'timeout'
+              ? WidecolumnTimeoutError
+              : undefined;
   }
 
   /** Gives or throws what the test set for the next call. */

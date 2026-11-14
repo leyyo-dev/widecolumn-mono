@@ -5,6 +5,7 @@ import {
   WidecolumnQueryError,
   WidecolumnQuotaError,
   WidecolumnSetup,
+  WidecolumnTimeoutError,
   WidecolumnUnavailableError,
   type WidecolumnColumn,
   type WidecolumnErrorClass,
@@ -57,11 +58,12 @@ export interface WidecolumnCassandraResult<R = Record<string, unknown>> {
 /** The server error codes of the native protocol. */
 const CODES: Readonly<Record<number, WidecolumnErrorClass>> = {
   0x0100: WidecolumnAuthenticationError, // bad credentials
-  0x1000: WidecolumnUnavailableError, // not enough replicas
+  // Answers of the coordinator to one statement: the connection is up, so never unavailable.
+  0x1000: WidecolumnTimeoutError, // not enough replicas
   0x1001: WidecolumnQuotaError, // overloaded; also the throttling of Amazon Keyspaces
-  0x1002: WidecolumnUnavailableError, // bootstrapping
-  0x1100: WidecolumnUnavailableError, // write timeout
-  0x1200: WidecolumnUnavailableError, // read timeout
+  0x1002: WidecolumnTimeoutError, // bootstrapping
+  0x1100: WidecolumnTimeoutError, // write timeout
+  0x1200: WidecolumnTimeoutError, // read timeout
   0x1400: WidecolumnQueryError, // function failure
   0x2000: WidecolumnQueryError, // syntax error
   0x2100: WidecolumnAuthenticationError, // unauthorized
@@ -125,17 +127,21 @@ export class WidecolumnCassandra extends WidecolumnBase<Client, WidecolumnCassan
    * @throws {WidecolumnUnavailableError} when the connection is not open, and the other error
    * classes, mapped from the library's error.
    */
-  async execute<R = Record<string, unknown>>(
+  execute<R = Record<string, unknown>>(
     cql: string,
     params?: WidecolumnCassandraParams,
   ): Promise<WidecolumnCassandraResult<R>> {
-    const native = this.getOpenNative('execute');
-    try {
-      const result = await native.execute(cql, params as unknown[] | undefined, this._query);
-      return { rows: ((result.rows as unknown[] | undefined) ?? []) as R[] };
-    } catch (e) {
-      throw this.mapError(e, 'execute');
-    }
+    // Measured like the row methods: an optional connection that is down fails at once, and the
+    // result tells the connection its state.
+    return this.measure('execute', async () => {
+      const native = this.getOpenNative('execute');
+      try {
+        const result = await native.execute(cql, params as unknown[] | undefined, this._query);
+        return { rows: ((result.rows as unknown[] | undefined) ?? []) as R[] };
+      } catch (e) {
+        throw this.mapError(e, 'execute');
+      }
+    });
   }
 
   /**
@@ -155,11 +161,7 @@ export class WidecolumnCassandra extends WidecolumnBase<Client, WidecolumnCassan
         },
       );
     }
-    for (const key of OWN_KEYS) {
-      if ((this._library as DseClientOptions)[key] !== undefined) {
-        log.warn(`${key} of .native(...) is overridden by the options`, { database: this.name });
-      }
-    }
+    this.warnOverridden(this._library, OWN_KEYS);
     if (user !== undefined && this._library.authProvider !== undefined) {
       log.warn('authProvider of .native(...) is overridden by the user of the options', {
         database: this.name,
@@ -271,8 +273,12 @@ export class WidecolumnCassandra extends WidecolumnBase<Client, WidecolumnCassan
   }
 
   protected errorClassOf(e: unknown): WidecolumnErrorClass | undefined {
-    if (e instanceof errors.NoHostAvailableError || e instanceof errors.OperationTimedOutError) {
+    if (e instanceof errors.NoHostAvailableError) {
       return WidecolumnUnavailableError;
+    }
+    if (e instanceof errors.OperationTimedOutError) {
+      // The client's timeout of one request (readTimeout): the connection stays up.
+      return WidecolumnTimeoutError;
     }
     if (e instanceof errors.BusyConnectionError) {
       return WidecolumnQuotaError;
