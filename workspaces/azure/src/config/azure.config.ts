@@ -1,4 +1,4 @@
-import { Config, Field, Secret } from '@leyyo/core';
+import { Config, Field, Sealed, Secret } from '@leyyo/core';
 import type { NamedKeyCredential } from '@azure/data-tables';
 import type { SASCredential, TokenCredential } from '@azure/core-auth';
 import type { WidecolumnOptions } from '@leyyo/widecolumn';
@@ -36,9 +36,9 @@ export interface WidecolumnAzureOptions extends WidecolumnAzureConf {
 @Config(WIDECOLUMN_AZURE_CONFIG, { prefix: 'WIDECOLUMN_AZURE', onDemand: true })
 export class WidecolumnAzureConfig implements WidecolumnAzureConf {
   /** `WIDECOLUMN_AZURE_CONNECTION_STRING`: the connection string of the account. */
-  @Field('text | undefined') @Secret() connectionString: string | undefined;
+  @Field('text | undefined') @Secret() @Sealed() connectionString: string | undefined;
   /** `WIDECOLUMN_AZURE_URL`: the table endpoint, instead of a connection string. */
-  @Field('text | undefined') @Secret() url: string | undefined;
+  @Field('text | undefined') @Secret() @Sealed() url: string | undefined;
   /** `WIDECOLUMN_AZURE_TIMEOUT_MS`: how long one operation may take; no limit when missing. */
   @Field('integer | undefined') timeoutMs: number | undefined;
 }

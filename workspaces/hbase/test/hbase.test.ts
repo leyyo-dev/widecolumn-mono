@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { config, envSource, provider } from '@leyyo/core';
+import { config, envSource, provider, registry, Sealed } from '@leyyo/core';
 import {
   WidecolumnAuthenticationError,
   WidecolumnDatabaseError,
@@ -12,7 +12,11 @@ import {
 import { widecolumnSuite } from '@leyyo/widecolumn/testing';
 import { HttpClientNetworkError, HttpClientTimeoutError } from '@leyyo/http';
 import { AxiosProvider } from '@leyyo/http-axios';
-import { WIDECOLUMN_HBASE_CONFIG, WidecolumnHbase } from '@leyyo/widecolumn-hbase';
+import {
+  WIDECOLUMN_HBASE_CONFIG,
+  WidecolumnHbase,
+  WidecolumnHbaseConfig,
+} from '@leyyo/widecolumn-hbase';
 import { FakeHbaseServer } from './fake-server.ts';
 
 // The server tests run when WIDECOLUMN_HBASE_URL is set (the REST server, http://host:8080), with
@@ -161,5 +165,15 @@ describe('[4.1] config', () => {
       user: 'ada',
       password: 'secret',
     });
+  });
+});
+
+describe('[4.2] sealed fields', () => {
+  it('[4.2.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
+    const sealed = registry
+      .decoratorsOf(WidecolumnHbaseConfig, { def: registry.get(Sealed) })
+      .map((e) => e.member)
+      .sort();
+    expect(sealed).toEqual(['namespace', 'password', 'url', 'user']);
   });
 });

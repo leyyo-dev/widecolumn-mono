@@ -1,4 +1,4 @@
-import { Config, Field, Secret } from '@leyyo/core';
+import { Config, Field, Sealed, Secret } from '@leyyo/core';
 import type { BasicAuthProvider, BasicCredentials, TokenProvider } from '@leyyo/http';
 import type { WidecolumnOptions } from '@leyyo/widecolumn';
 
@@ -42,13 +42,13 @@ export interface WidecolumnHbaseOptions extends WidecolumnHbaseConf {
 @Config(WIDECOLUMN_HBASE_CONFIG, { prefix: 'WIDECOLUMN_HBASE', onDemand: true })
 export class WidecolumnHbaseConfig implements WidecolumnHbaseConf {
   /** `WIDECOLUMN_HBASE_URL`: the address of the REST server. */
-  @Field('text') url!: string;
+  @Field('text') @Sealed() url!: string;
   /** `WIDECOLUMN_HBASE_NAMESPACE`: the namespace of the tables; `default` when missing. */
-  @Field('text | undefined') namespace: string | undefined;
+  @Field('text | undefined') @Sealed() namespace: string | undefined;
   /** `WIDECOLUMN_HBASE_USER`: the user of Basic auth; none when missing. */
-  @Field('text | undefined') user: string | undefined;
+  @Field('text | undefined') @Sealed() user: string | undefined;
   /** `WIDECOLUMN_HBASE_PASSWORD`: the password of Basic auth. */
-  @Field('text | undefined') @Secret() password: string | undefined;
+  @Field('text | undefined') @Secret() @Sealed() password: string | undefined;
   /** `WIDECOLUMN_HBASE_TIMEOUT_MS`: how long one request may take; the provider's when missing. */
   @Field('integer | undefined') timeoutMs: number | undefined;
 }

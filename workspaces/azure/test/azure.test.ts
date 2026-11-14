@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { config, DeveloperError, envSource } from '@leyyo/core';
+import { config, DeveloperError, envSource, registry, Sealed } from '@leyyo/core';
 import {
   WidecolumnAuthenticationError,
   WidecolumnDatabaseError,
@@ -10,7 +10,12 @@ import {
   widecolumns,
 } from '@leyyo/widecolumn';
 import { widecolumnSuite } from '@leyyo/widecolumn/testing';
-import { WIDECOLUMN_AZURE_CONFIG, WidecolumnAzure, azureTables } from '@leyyo/widecolumn-azure';
+import {
+  azureTables,
+  WIDECOLUMN_AZURE_CONFIG,
+  WidecolumnAzure,
+  WidecolumnAzureConfig,
+} from '@leyyo/widecolumn-azure';
 
 // The server tests run when WIDECOLUMN_AZURE_CONNECTION_STRING is set, e.g. Azurite's
 // `UseDevelopmentStorage=true` or one with `TableEndpoint=http://localhost:10002/devstoreaccount1`;
@@ -142,5 +147,15 @@ describe('[3.2] config', () => {
   it('[3.2.2] a connection string or a URL is required', async () => {
     const db = WidecolumnAzure.create('nothing').configure({}).attach();
     await expect(db.connect()).rejects.toThrow(DeveloperError);
+  });
+});
+
+describe('[3.3] sealed fields', () => {
+  it('[3.3.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
+    const sealed = registry
+      .decoratorsOf(WidecolumnAzureConfig, { def: registry.get(Sealed) })
+      .map((e) => e.member)
+      .sort();
+    expect(sealed).toEqual(['connectionString', 'url']);
   });
 });

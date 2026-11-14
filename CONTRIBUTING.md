@@ -37,6 +37,10 @@ standard TC39 decorators, `@leyyo/core` imported first.
   and closes them with the lifecycle.
 - A driver reads its options (`this.resolved()`, `this.timeoutMs`) when it opens, never in its
   constructor: a config is read at bootstrap, after the load.
+- The fields of a config class that say where and as whom a driver connects (URLs, contact
+  points, projects, instances, keyspaces, namespaces, credentials) are `@Sealed()` (`dsr.9.1`):
+  they never change while running; only the timeout stays open. Each driver's test lists its
+  sealed fields.
 - A driver that sets fields of its library's options warns about the same fields of
   `.native(...)` with `warnOverridden(library, keys)` of the base (`dsr.4.3`: the options win).
 - A driver implements the row methods (`readRow`, `writeRow`, `removeRow`, `scanRows`), the table

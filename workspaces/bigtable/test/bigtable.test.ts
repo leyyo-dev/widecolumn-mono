@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { config, envSource } from '@leyyo/core';
+import { config, envSource, registry, Sealed } from '@leyyo/core';
 import {
   WidecolumnAuthenticationError,
   WidecolumnDatabaseError,
@@ -13,6 +13,7 @@ import { widecolumnSuite } from '@leyyo/widecolumn/testing';
 import {
   WIDECOLUMN_BIGTABLE_CONFIG,
   WidecolumnBigtable,
+  WidecolumnBigtableConfig,
   type WidecolumnBigtableOptions,
 } from '@leyyo/widecolumn-bigtable';
 
@@ -94,5 +95,15 @@ describe('[4.2] config', () => {
       apiEndpoint: 'localhost:8086',
       timeoutMs: 3000,
     });
+  });
+});
+
+describe('[4.3] sealed fields', () => {
+  it('[4.3.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
+    const sealed = registry
+      .decoratorsOf(WidecolumnBigtableConfig, { def: registry.get(Sealed) })
+      .map((e) => e.member)
+      .sort();
+    expect(sealed).toEqual(['apiEndpoint', 'appProfileId', 'instanceId', 'projectId']);
   });
 });

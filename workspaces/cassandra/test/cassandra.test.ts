@@ -4,6 +4,8 @@ import {
   connections,
   DeveloperError,
   envSource,
+  registry,
+  Sealed,
   sourceHookTool,
   type SourceOpened,
 } from '@leyyo/core';
@@ -18,9 +20,10 @@ import {
 } from '@leyyo/widecolumn';
 import { widecolumnSuite } from '@leyyo/widecolumn/testing';
 import {
+  cassandra,
   WIDECOLUMN_CASSANDRA_CONFIG,
   WidecolumnCassandra,
-  cassandra,
+  WidecolumnCassandraConfig,
   type WidecolumnCassandraOptions,
 } from '@leyyo/widecolumn-cassandra';
 
@@ -279,5 +282,15 @@ describe('[3.4] execute and the connection', () => {
     next = undefined;
     await expect(db.execute('SELECT 1')).rejects.toBeInstanceOf(WidecolumnUnavailableError);
     await host.close();
+  });
+});
+
+describe('[3.5] sealed fields', () => {
+  it('[3.5.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
+    const sealed = registry
+      .decoratorsOf(WidecolumnCassandraConfig, { def: registry.get(Sealed) })
+      .map((e) => e.member)
+      .sort();
+    expect(sealed).toEqual(['contactPoints', 'keyspace', 'localDataCenter', 'password', 'user']);
   });
 });
