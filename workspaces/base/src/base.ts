@@ -179,6 +179,7 @@ export abstract class WidecolumnBase<
   private _widecolumnResolved: O | undefined;
   private _widecolumnLeyyo: WidecolumnBaseLeyyo<O> | undefined;
   private _native: N | undefined;
+  private _connecting: Promise<void> | undefined;
   private _widecolumnOpenedAt = 0;
 
   /**
@@ -302,14 +303,31 @@ export abstract class WidecolumnBase<
    * nothing when it is open. Once open, the hooks are told (`opened`): the connection's own
    * (`.hook(...)` of its setup) when it has any, else those of the pool's `hook(...)` and of
    * `sourceHooks`; a hook attached with `override` takes it in any case.
+   * A second call while one is in flight waits for that one, so only one client is ever opened.
    * @throws {WidecolumnUnavailableError} and the other error classes, mapped from the library's error.
    */
   async connect(): Promise<void> {
     if (this._native !== undefined) {
       return;
     }
+    if (this._connecting !== undefined) {
+      return this._connecting;
+    }
     // A missing or wrong config is the config's error, never one of the database.
     this.resolved();
+    const connecting = this._open();
+    this._connecting = connecting;
+    try {
+      await connecting;
+    } finally {
+      if (this._connecting === connecting) {
+        this._connecting = undefined;
+      }
+    }
+  }
+
+  /** Opens the client, then tells the hooks; `connect` keeps it in flight. */
+  private async _open(): Promise<void> {
     await this.measure('connect', async () => {
       try {
         this._native = await this.open();
@@ -332,10 +350,15 @@ export abstract class WidecolumnBase<
 
   /**
    * Closes the connection; the lifecycle calls it at shutdown. Does nothing when it is closed. The
-   * hooks are told (`closed`), also when the library fails to close it.
+   * hooks are told (`closed`), also when the library fails to close it. An open still in flight is
+   * waited for and its client closed, so none is left behind.
    * @throws {WidecolumnDatabaseError} and the other error classes, mapped from the library's error.
    */
   async close(): Promise<void> {
+    if (this._connecting !== undefined) {
+      // Its failure belongs to the caller of `connect`; there is nothing to close then.
+      await this._connecting.catch(() => undefined);
+    }
     const native = this._native;
     if (native === undefined) {
       return;

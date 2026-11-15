@@ -70,6 +70,10 @@ export class FakeSetup extends WidecolumnSetup<
 export class FakeDatabase extends WidecolumnBase<FakeClient> {
   /** When set, `open` fails with it. */
   failOpen: Error | undefined;
+  /** When set, `open` waits for it before it gives the client. */
+  openGate: Promise<void> | undefined;
+  /** The clients `open` gave, in order. */
+  readonly clients: FakeClient[] = [];
   override readonly hasScan: boolean;
 
   static create(name?: string): FakeSetup {
@@ -95,11 +99,14 @@ export class FakeDatabase extends WidecolumnBase<FakeClient> {
     return this.resolved();
   }
 
-  protected open(): Promise<FakeClient> {
+  protected async open(): Promise<FakeClient> {
     if (this.failOpen !== undefined) {
-      return Promise.reject(this.failOpen);
+      throw this.failOpen;
     }
-    return Promise.resolve({ calls: [], isClosed: false });
+    await this.openGate;
+    const client: FakeClient = { calls: [], isClosed: false };
+    this.clients.push(client);
+    return client;
   }
 
   protected shut(native: FakeClient): Promise<void> {
