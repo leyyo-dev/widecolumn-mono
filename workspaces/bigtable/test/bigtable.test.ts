@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, test, vi } from 'vitest';
+import { strict as assert } from 'node:assert';
 import { config, envSource, registry, Sealed } from '@leyyo/core';
-import { testTool } from '@leyyo/core/testing';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   WidecolumnAuthenticationError,
   WidecolumnDatabaseError,
@@ -50,11 +51,11 @@ describe.skipIf(instance === undefined || endpoint !== undefined)('[3] Bigtable'
 });
 
 describe('[4.1] Bigtable without a server', () => {
-  it('[4.1.1] maps the gRPC status codes', () => {
+  test('[4.1.1] maps the gRPC status codes', () => {
     const db = WidecolumnBigtable.create('errors')
       .configure({ projectId: 'p', instanceId: 'i' })
       .attach();
-    const cases: [number, unknown][] = [
+    const cases: [number, abstract new (...args: never[]) => object][] = [
       [3, WidecolumnQueryError],
       [5, WidecolumnQueryError],
       [7, WidecolumnAuthenticationError],
@@ -67,11 +68,11 @@ describe('[4.1] Bigtable without a server', () => {
     ];
     for (const [code, cls] of cases) {
       const error = Object.assign(new Error(`code ${String(code)}`), { code });
-      expect(db.mapError(error), error.message).toBeInstanceOf(cls);
+      assert.ok(db.mapError(error) instanceof cls, error.message);
     }
-    expect(db.mapError(new Error('plain'))).toBeInstanceOf(WidecolumnDatabaseError);
+    assert.ok(db.mapError(new Error('plain')) instanceof WidecolumnDatabaseError);
     const partial = Object.assign(new Error('partial'), { errors: [{ code: 5 }] });
-    expect(db.mapError(partial)).toBeInstanceOf(WidecolumnQueryError);
+    assert.ok(db.mapError(partial) instanceof WidecolumnQueryError);
   });
 });
 
@@ -81,7 +82,7 @@ describe('[4.2] config', () => {
     vi.unstubAllEnvs();
   });
 
-  it('[4.2.1] reads WIDECOLUMN_BIGTABLE_*, the variables of the Google library as aliases', () => {
+  test('[4.2.1] reads WIDECOLUMN_BIGTABLE_*, the variables of the Google library as aliases', () => {
     vi.stubEnv('GOOGLE_CLOUD_PROJECT', 'from-google');
     vi.stubEnv('BIGTABLE_EMULATOR_HOST', 'localhost:8086');
     vi.stubEnv('WIDECOLUMN_BIGTABLE_PROJECT_ID', 'own');
@@ -90,7 +91,7 @@ describe('[4.2] config', () => {
     vi.stubEnv('WIDECOLUMN_BIGTABLE_TIMEOUT_MS', '3000');
     const db = WidecolumnBigtable.create().configure(WIDECOLUMN_BIGTABLE_CONFIG).attach();
     config.load({ sources: [envSource()] });
-    expect(db.$leyyo.options()).toMatchObject({
+    testMatch.like(db.$leyyo.options(), {
       projectId: 'own',
       instanceId: 'profiles',
       apiEndpoint: 'localhost:8086',
@@ -100,11 +101,11 @@ describe('[4.2] config', () => {
 });
 
 describe('[4.3] sealed fields', () => {
-  it('[4.3.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
+  test('[4.3.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
     const sealed = registry
       .decoratorsOf(WidecolumnBigtableConfig, { def: registry.get(Sealed) })
       .map((e) => e.member)
       .sort();
-    expect(sealed).toEqual(['apiEndpoint', 'appProfileId', 'instanceId', 'projectId']);
+    testMatch.same(sealed, ['apiEndpoint', 'appProfileId', 'instanceId', 'projectId']);
   });
 });

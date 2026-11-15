@@ -1,4 +1,6 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
+import { testMatch } from '@leyyo/core/testing';
 import { widecolumns } from '@leyyo/widecolumn';
 import { WidecolumnMemory, widecolumnSuite } from '@leyyo/widecolumn/testing';
 
@@ -7,18 +9,18 @@ describe('[6.1] the memory database', () => {
     widecolumns.$testReset();
   });
 
-  it('[6.1.1] forgets its tables when it closes', async () => {
+  test('[6.1.1] forgets its tables when it closes', async () => {
     const db = WidecolumnMemory.create('closing').configure({}).attach();
     await db.connect();
     await db.createTable('t', ['f']);
     await db.put('t', 'k', { f: { q: 'v' } });
     await db.close();
     await db.connect();
-    expect(db.native.size).toBe(0);
+    assert.equal(db.native.size, 0);
     await db.close();
   });
 
-  it('[6.1.2] orders keys by their UTF-8 bytes', async () => {
+  test('[6.1.2] orders keys by their UTF-8 bytes', async () => {
     const db = WidecolumnMemory.create('order').configure({}).attach();
     await db.connect();
     await db.createTable('t', ['f']);
@@ -26,7 +28,10 @@ describe('[6.1] the memory database', () => {
     for (const key of ['\u{1F600}', '～', 'b', 'a']) {
       await db.put('t', key, { f: { q: key } });
     }
-    expect((await db.scan('t')).map((r) => r.key)).toEqual(['a', 'b', '～', '\u{1F600}']);
+    testMatch.same(
+      (await db.scan('t')).map((r) => r.key),
+      ['a', 'b', '～', '\u{1F600}'],
+    );
     await db.close();
   });
 });

@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, test, vi } from 'vitest';
+import { strict as assert } from 'node:assert';
 import { config, connections } from '@leyyo/core';
-import { testTool } from '@leyyo/core/testing';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import '@leyyo/app-infra';
 import { health } from '@leyyo/app-infra';
 import {
@@ -22,30 +23,34 @@ afterEach(() => {
 });
 
 describe('[5.1] health checks', () => {
-  it('[5.1.1] every connection gets a non-critical check once @leyyo/app-infra is loaded', async () => {
+  test('[5.1.1] every connection gets a non-critical check once @leyyo/app-infra is loaded', async () => {
     config.load({ sources: [testTool.source()] });
     const main = FakeDatabase.create('main').configure({}).attach();
     const host = new WidecolumnHost();
     await host.connect();
-    expect((await health.check()).components['widecolumn-main']).toMatchObject({
+    testMatch.like((await health.check()).components['widecolumn-main'], {
       status: 'UP',
       critical: false,
     });
-    expect(main.native.calls).toContainEqual({ op: 'check' });
+    testMatch.same(main.native.calls, testMatch.someOf([{ op: 'check' }]));
     await main.close();
     await host.close();
   });
 
-  it('[5.1.2] ping fails on a closed connection', async () => {
+  test('[5.1.2] ping fails on a closed connection', async () => {
     const db = FakeDatabase.create('closed').configure({}).attach();
-    await expect(db.ping()).rejects.toThrow(WidecolumnUnavailableError);
+    await assert.rejects(db.ping(), WidecolumnUnavailableError);
   });
-  it('[5.1.6] a refused right, a timeout or throttling fails that call only; the connection stays up', async () => {
+  test('[5.1.6] a refused right, a timeout or throttling fails that call only; the connection stays up', async () => {
     config.load({ sources: [testTool.source()] });
     const cache = FakeDatabase.create('cache').configure({}).optional().attach();
     const host = new WidecolumnHost();
     await host.connect();
-    const cases: [FakeLibraryError, unknown, number | undefined][] = [
+    const cases: [
+      FakeLibraryError,
+      abstract new (...args: never[]) => object,
+      number | undefined,
+    ][] = [
       [fakeLibraryError('auth', 'permission denied'), WidecolumnAuthenticationError, undefined],
       [fakeLibraryError('timeout', 'read timeout'), WidecolumnTimeoutError, 504],
       [fakeLibraryError('quota', 'throttled'), WidecolumnQuotaError, 429],
@@ -53,10 +58,10 @@ describe('[5.1] health checks', () => {
     for (const [error, cls, status] of cases) {
       cache.native.next = error;
       const failure = await testTool.rejectionOf(cache.find('profiles', 'k1'));
-      expect(failure, error.message).toBeInstanceOf(cls);
-      expect(failure, error.message).not.toBeInstanceOf(WidecolumnUnavailableError);
-      expect((failure as WidecolumnTimeoutError).params['$status'], error.message).toBe(status);
-      expect(connections.find('widecolumn', 'cache')?.isUp, error.message).toBe(true);
+      assert.ok(failure instanceof cls, error.message);
+      assert.ok(!(failure instanceof WidecolumnUnavailableError), error.message);
+      assert.equal((failure as WidecolumnTimeoutError).params['$status'], status, error.message);
+      assert.equal(connections.find('widecolumn', 'cache')?.isUp, true, error.message);
     }
     await cache.find('profiles', 'k1');
     await host.close();

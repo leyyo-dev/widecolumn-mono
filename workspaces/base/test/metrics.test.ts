@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
 import { config } from '@leyyo/core';
 import { testTool } from '@leyyo/core/testing';
 import { MetricsService } from '@leyyo/app-infra';
@@ -14,7 +15,7 @@ afterEach(() => {
 const bytes = new TextEncoder();
 
 describe('[7.1] metrics', () => {
-  it('[7.1.1] operations are counted by result and timed, labelled by connection and op', async () => {
+  test('[7.1.1] operations are counted by result and timed, labelled by connection and op', async () => {
     config.load({ sources: [testTool.source()] });
     const service = new MetricsService();
     widecolumnMetrics.attach(service);
@@ -27,33 +28,35 @@ describe('[7.1] metrics', () => {
     await db.find('people', 'user-42');
     await db.find('people', 'user-43');
     db.native.next = fakeLibraryError('query', 'no such table');
-    await expect(db.find('missing', 'user-44')).rejects.toThrow();
+    await assert.rejects(db.find('missing', 'user-44'));
     await db.scan('people', { prefix: 'user-' });
     await db.delete('people', 'user-42');
     await db.dropTable('people');
     await db.ping();
     const text = await service.render();
     for (const op of ['connect', 'create-table', 'put', 'scan', 'delete', 'drop-table', 'ping']) {
-      expect(text).toContain(
-        `widecolumn_operations_total{connection="main",op="${op}",result="ok"} 1`,
+      assert.ok(
+        text.includes(`widecolumn_operations_total{connection="main",op="${op}",result="ok"} 1`),
       );
     }
-    expect(text).toContain(
-      'widecolumn_operations_total{connection="main",op="find",result="ok"} 1',
+    assert.ok(
+      text.includes('widecolumn_operations_total{connection="main",op="find",result="ok"} 1'),
     );
-    expect(text).toContain(
-      'widecolumn_operations_total{connection="main",op="find",result="not-found"} 1',
+    assert.ok(
+      text.includes(
+        'widecolumn_operations_total{connection="main",op="find",result="not-found"} 1',
+      ),
     );
-    expect(text).toContain(
-      'widecolumn_operations_total{connection="main",op="find",result="error"} 1',
+    assert.ok(
+      text.includes('widecolumn_operations_total{connection="main",op="find",result="error"} 1'),
     );
-    expect(text).toContain(
-      'widecolumn_operation_duration_seconds_count{connection="main",op="find"} 3',
+    assert.ok(
+      text.includes('widecolumn_operation_duration_seconds_count{connection="main",op="find"} 3'),
     );
     // Never a table, a key or a value (inf.4.3).
-    expect(text).not.toContain('people');
-    expect(text).not.toContain('user-4');
-    expect(text).not.toContain('Ada');
+    assert.ok(!text.includes('people'));
+    assert.ok(!text.includes('user-4'));
+    assert.ok(!text.includes('Ada'));
     await db.close();
   });
 });

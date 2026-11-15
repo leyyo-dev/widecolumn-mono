@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/widecolumn",
-  "version": "4.1.13",
+  "version": "4.1.14",
   "description": "The wide-column base of the Leyyo platform for Node.js: named connections, rows by key in column families, one set of errors, a memory database and the shared driver tests",
   "keywords": [
     "leyyo",
@@ -65,7 +65,7 @@
     "@leyyo/app-infra": "^0.1.36"
   },
   "devDependencies": {
-    "@leyyo/core": "^4.1.221",
+    "@leyyo/core": "^4.1.223",
     "@leyyo/app-infra": "^0.1.36"
   },
   "peerDependenciesMeta": {

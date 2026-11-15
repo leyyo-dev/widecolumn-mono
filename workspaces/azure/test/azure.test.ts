@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, test, vi } from 'vitest';
+import { strict as assert } from 'node:assert';
 import { config, DeveloperError, envSource, registry, Sealed } from '@leyyo/core';
-import { testTool } from '@leyyo/core/testing';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   WidecolumnAuthenticationError,
   WidecolumnDatabaseError,
@@ -37,7 +38,7 @@ describe.skipIf(connectionString === undefined)('[2] Azure Table Storage', () =>
     gaps: { '5.2': 'Azure tables have no column families; the table keeps any family' },
   });
 
-  it(
+  test(
     '[2.7.1] writes and deletes more cells than one transaction takes',
     { timeout: 60_000 },
     async () => {
@@ -53,9 +54,9 @@ describe.skipIf(connectionString === undefined)('[2] Azure Table Storage', () =>
       );
       await db.put(table, 'k', { f: cells });
       const row = await db.find(table, 'k');
-      expect(Object.keys(row?.cells['f'] ?? {})).toHaveLength(150);
+      assert.equal(Object.keys(row?.cells['f'] ?? {}).length, 150);
       await db.delete(table, 'k');
-      expect(await db.find(table, 'k')).toBeUndefined();
+      assert.equal(await db.find(table, 'k'), undefined);
       await db.dropTable(table);
       await db.close();
     },
@@ -63,11 +64,11 @@ describe.skipIf(connectionString === undefined)('[2] Azure Table Storage', () =>
 });
 
 describe('[3.1] Azure Table Storage without a server', () => {
-  it('[3.1.1] maps the statuses of the service', () => {
+  test('[3.1.1] maps the statuses of the service', () => {
     const db = WidecolumnAzure.create('errors')
       .configure({ connectionString: 'UseDevelopmentStorage=true' })
       .attach();
-    const cases: [number | undefined, unknown][] = [
+    const cases: [number | undefined, abstract new (...args: never[]) => object][] = [
       [400, WidecolumnQueryError],
       [404, WidecolumnQueryError],
       [403, WidecolumnAuthenticationError],
@@ -82,13 +83,13 @@ describe('[3.1] Azure Table Storage without a server', () => {
       const error = new azureTables.RestError('failed', {
         ...(statusCode === undefined ? {} : { statusCode }),
       });
-      expect(db.mapError(error), String(statusCode)).toBeInstanceOf(cls);
+      assert.ok(db.mapError(error) instanceof cls, String(statusCode));
     }
     const aborted = Object.assign(new Error('aborted'), { name: 'AbortError' });
-    expect(db.mapError(aborted)).toBeInstanceOf(WidecolumnTimeoutError);
+    assert.ok(db.mapError(aborted) instanceof WidecolumnTimeoutError);
   });
 
-  it('[3.1.2] a put splits its transactions by 100 actions and by 4 MiB of payload', async () => {
+  test('[3.1.2] a put splits its transactions by 100 actions and by 4 MiB of payload', async () => {
     const proto = WidecolumnAzure.prototype as unknown as {
       open(): Promise<unknown>;
       shut(native: unknown): Promise<void>;
@@ -112,12 +113,18 @@ describe('[3.1] Azure Table Storage without a server', () => {
     await db.put('files', 'k1', {
       f: Object.fromEntries(Array.from({ length: 100 }, (_v, i) => [`q${String(i)}`, big])),
     });
-    expect(batches.map((b) => b.length)).toEqual([50, 50]);
+    testMatch.same(
+      batches.map((b) => b.length),
+      [50, 50],
+    );
     batches.length = 0;
     await db.put('files', 'k2', {
       f: Object.fromEntries(Array.from({ length: 150 }, (_v, i) => [`q${String(i)}`, 'x'])),
     });
-    expect(batches.map((b) => b.length)).toEqual([100, 50]);
+    testMatch.same(
+      batches.map((b) => b.length),
+      [100, 50],
+    );
     await db.close();
     vi.restoreAllMocks();
   });
@@ -129,34 +136,34 @@ describe('[3.2] config', () => {
     vi.unstubAllEnvs();
   });
 
-  it('[3.2.1] the main connection reads WIDECOLUMN_AZURE_*, another name its own keys', () => {
+  test('[3.2.1] the main connection reads WIDECOLUMN_AZURE_*, another name its own keys', () => {
     vi.stubEnv('WIDECOLUMN_AZURE_CONNECTION_STRING', 'UseDevelopmentStorage=true');
     vi.stubEnv('WIDECOLUMN_AZURE_TIMEOUT_MS', '4000');
     vi.stubEnv('WIDECOLUMN_AZURE_EVENTS_URL', 'https://acme.table.core.windows.net/?sv=x');
     const main = WidecolumnAzure.create().configure(WIDECOLUMN_AZURE_CONFIG).attach();
     const events = WidecolumnAzure.create('events').configure(WIDECOLUMN_AZURE_CONFIG).attach();
     config.load({ sources: [envSource()] });
-    expect(main.$leyyo.options()).toMatchObject({
+    testMatch.like(main.$leyyo.options(), {
       connectionString: 'UseDevelopmentStorage=true',
       timeoutMs: 4000,
     });
-    expect(events.$leyyo.options()).toMatchObject({
+    testMatch.like(events.$leyyo.options(), {
       url: 'https://acme.table.core.windows.net/?sv=x',
     });
   });
 
-  it('[3.2.2] a connection string or a URL is required', async () => {
+  test('[3.2.2] a connection string or a URL is required', async () => {
     const db = WidecolumnAzure.create('nothing').configure({}).attach();
-    await expect(db.connect()).rejects.toThrow(DeveloperError);
+    await assert.rejects(db.connect(), DeveloperError);
   });
 });
 
 describe('[3.3] sealed fields', () => {
-  it('[3.3.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
+  test('[3.3.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
     const sealed = registry
       .decoratorsOf(WidecolumnAzureConfig, { def: registry.get(Sealed) })
       .map((e) => e.member)
       .sort();
-    expect(sealed).toEqual(['connectionString', 'url']);
+    testMatch.same(sealed, ['connectionString', 'url']);
   });
 });

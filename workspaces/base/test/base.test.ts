@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
 import { DeveloperError, GatewayTimeoutError, Injectable, TooManyRequestsError } from '@leyyo/core';
-import { testTool } from '@leyyo/core/testing';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   InjectWidecolumn,
   WidecolumnDatabaseError,
@@ -27,42 +28,46 @@ afterEach(() => {
 });
 
 describe('[3.1] pool', () => {
-  it('[3.1.3] gets a connection typed by its class, and checks the class', () => {
+  test('[3.1.3] gets a connection typed by its class, and checks the class', () => {
     const main = FakeDatabase.create('main').configure({}).attach();
-    expect(widecolumns.get(FakeDatabase, 'main')).toBe(main);
-    expect(testTool.codeOf(() => widecolumns.get(OtherDatabase, 'main'))).toBe(
+    assert.equal(widecolumns.get(FakeDatabase, 'main'), main);
+    assert.equal(
+      testTool.codeOf(() => widecolumns.get(OtherDatabase, 'main')),
       'leyyo.widecolumn.wrong-class',
     );
   });
 });
 
 describe('[3.2] setup', () => {
-  it('[3.2.2] each method is called once', () => {
-    expect(testTool.codeOf(() => FakeDatabase.create('a').configure({}).configure({}))).toBe(
+  test('[3.2.2] each method is called once', () => {
+    assert.equal(
+      testTool.codeOf(() => FakeDatabase.create('a').configure({}).configure({})),
       'leyyo.widecolumn.repeated-option',
     );
-    expect(testTool.codeOf(() => FakeDatabase.create('b').native({}).native({}))).toBe(
+    assert.equal(
+      testTool.codeOf(() => FakeDatabase.create('b').native({}).native({})),
       'leyyo.widecolumn.repeated-option',
     );
   });
 
-  it('[3.2.3] .configure(...) is required; the options are read when the connection opens', async () => {
-    expect(testTool.codeOf(() => FakeDatabase.create('a').native({}).attach())).toBe(
+  test('[3.2.3] .configure(...) is required; the options are read when the connection opens', async () => {
+    assert.equal(
+      testTool.codeOf(() => FakeDatabase.create('a').native({}).attach()),
       'leyyo.widecolumn.missing-options',
     );
     const db = FakeDatabase.create('c').configure({ timeoutMs: 5 }).attach();
     await db.connect();
-    expect(db.options).toEqual({ timeoutMs: 5 });
+    testMatch.same(db.options, { timeoutMs: 5 });
   });
 });
 
 describe('[3.3] host', () => {
-  it('[3.3.3] a connection that cannot open stops the bootstrap with a mapped error', async () => {
+  test('[3.3.3] a connection that cannot open stops the bootstrap with a mapped error', async () => {
     const db = FakeDatabase.create('broken').configure({}).attach();
     db.failOpen = fakeLibraryError('other', 'refused');
     const error = await testTool.rejectionOf(new WidecolumnHost().connect());
-    expect(error).toBeInstanceOf(WidecolumnDatabaseError);
-    expect((error as WidecolumnDatabaseError).params).toMatchObject({
+    assert.ok(error instanceof WidecolumnDatabaseError);
+    testMatch.like(error.params, {
       database: 'broken',
       op: 'connect',
     });
@@ -70,56 +75,62 @@ describe('[3.3] host', () => {
 });
 
 describe('[3.4] tables', () => {
-  it('[3.4.1] passes the table and its families to the driver, once each', async () => {
+  test('[3.4.1] passes the table and its families to the driver, once each', async () => {
     const db = await opened();
     await db.createTable('users', ['profile', 'stats', 'profile']);
     await db.dropTable('users');
-    expect(db.native.calls).toEqual([
+    testMatch.same(db.native.calls, [
       { op: 'makeTable', table: 'users', families: ['profile', 'stats'] },
       { op: 'removeTable', table: 'users' },
     ]);
   });
 
-  it('[3.4.2] checks the table name and the families', async () => {
+  test('[3.4.2] checks the table name and the families', async () => {
     const db = await opened();
-    expect(await testTool.rejectionCodeOf(db.createTable('', ['f']))).toBe(
+    assert.equal(
+      await testTool.rejectionCodeOf(db.createTable('', ['f'])),
       'leyyo.widecolumn.invalid-table',
     );
-    expect(await testTool.rejectionCodeOf(db.createTable('t', []))).toBe(
+    assert.equal(
+      await testTool.rejectionCodeOf(db.createTable('t', [])),
       'leyyo.widecolumn.invalid-family',
     );
-    expect(await testTool.rejectionCodeOf(db.createTable('t', ['a:b']))).toBe(
+    assert.equal(
+      await testTool.rejectionCodeOf(db.createTable('t', ['a:b'])),
       'leyyo.widecolumn.invalid-family',
     );
-    expect(await testTool.rejectionCodeOf(db.dropTable(''))).toBe('leyyo.widecolumn.invalid-table');
-    expect(db.native.calls).toEqual([]);
+    assert.equal(
+      await testTool.rejectionCodeOf(db.dropTable('')),
+      'leyyo.widecolumn.invalid-table',
+    );
+    testMatch.same(db.native.calls, []);
   });
 });
 
 describe('[3.5] rows', () => {
-  it('[3.5.1] find decodes the values as text, or keeps the bytes', async () => {
+  test('[3.5.1] find decodes the values as text, or keeps the bytes', async () => {
     const db = await opened();
     const row = { key: 'k', cells: { f: { q: bytes('Çağ') } } };
     db.native.next = row;
-    expect(await db.find('t', 'k')).toEqual({ key: 'k', cells: { f: { q: 'Çağ' } } });
+    testMatch.same(await db.find('t', 'k'), { key: 'k', cells: { f: { q: 'Çağ' } } });
     db.native.next = row;
-    expect(await db.find('t', 'k', { as: 'bytes' })).toEqual(row);
-    expect(await db.find('t', 'other')).toBeUndefined();
+    testMatch.same(await db.find('t', 'k', { as: 'bytes' }), row);
+    assert.equal(await db.find('t', 'other'), undefined);
   });
 
-  it('[3.5.2] find passes the columns and filters the cells again', async () => {
+  test('[3.5.2] find passes the columns and filters the cells again', async () => {
     const db = await opened();
     db.native.next = {
       key: 'k',
       cells: { f: { a: bytes('1'), b: bytes('2') }, g: { c: bytes('3') } },
     };
-    expect(await db.find('t', 'k', { columns: ['f:b', 'h'] })).toEqual({
+    testMatch.same(await db.find('t', 'k', { columns: ['f:b', 'h'] }), {
       key: 'k',
       cells: { f: { b: '2' } },
     });
     db.native.next = { key: 'k', cells: { g: { c: bytes('3') } } };
-    expect(await db.find('t', 'k', { columns: ['f'] })).toBeUndefined();
-    expect(db.native.calls[0]).toEqual({
+    assert.equal(await db.find('t', 'k', { columns: ['f'] }), undefined);
+    testMatch.same(db.native.calls[0], {
       op: 'readRow',
       table: 't',
       key: 'k',
@@ -127,12 +138,12 @@ describe('[3.5] rows', () => {
     });
   });
 
-  it('[3.5.3] put encodes text, keeps bytes and skips empty families', async () => {
+  test('[3.5.3] put encodes text, keeps bytes and skips empty families', async () => {
     const db = await opened();
     const raw = Uint8Array.from([1, 2]);
     await db.put('t', 'k', { f: { a: 'ş', b: raw }, g: {} });
     await db.put('t', 'k', {});
-    expect(db.native.calls).toEqual([
+    testMatch.same(db.native.calls, [
       {
         op: 'writeRow',
         table: 't',
@@ -150,12 +161,12 @@ describe('[3.5] rows', () => {
     ]);
   });
 
-  it('[3.5.4] delete passes the row, or its columns', async () => {
+  test('[3.5.4] delete passes the row, or its columns', async () => {
     const db = await opened();
     await db.delete('t', 'k');
     await db.delete('t', 'k', ['f', 'g:q']);
     await db.delete('t', 'k', []);
-    expect(db.native.calls).toEqual([
+    testMatch.same(db.native.calls, [
       { op: 'removeRow', table: 't', key: 'k', columns: [] },
       {
         op: 'removeRow',
@@ -166,53 +177,66 @@ describe('[3.5] rows', () => {
     ]);
   });
 
-  it('[3.5.5] checks keys, families, qualifiers and columns', async () => {
+  test('[3.5.5] checks keys, families, qualifiers and columns', async () => {
     const db = await opened();
-    expect(await testTool.rejectionCodeOf(db.find('t', ''))).toBe('leyyo.widecolumn.invalid-key');
-    expect(await testTool.rejectionCodeOf(db.find('', 'k'))).toBe('leyyo.widecolumn.invalid-table');
-    expect(await testTool.rejectionCodeOf(db.find('t', 'k', { columns: [':q'] }))).toBe(
+    assert.equal(await testTool.rejectionCodeOf(db.find('t', '')), 'leyyo.widecolumn.invalid-key');
+    assert.equal(
+      await testTool.rejectionCodeOf(db.find('', 'k')),
+      'leyyo.widecolumn.invalid-table',
+    );
+    assert.equal(
+      await testTool.rejectionCodeOf(db.find('t', 'k', { columns: [':q'] })),
       'leyyo.widecolumn.invalid-column',
     );
-    expect(await testTool.rejectionCodeOf(db.delete('t', 'k', ['f:']))).toBe(
+    assert.equal(
+      await testTool.rejectionCodeOf(db.delete('t', 'k', ['f:'])),
       'leyyo.widecolumn.invalid-column',
     );
-    expect(await testTool.rejectionCodeOf(db.put('t', 'k', { '': { q: 'v' } }))).toBe(
+    assert.equal(
+      await testTool.rejectionCodeOf(db.put('t', 'k', { '': { q: 'v' } })),
       'leyyo.widecolumn.invalid-family',
     );
-    expect(await testTool.rejectionCodeOf(db.put('t', 'k', { f: { '': 'v' } }))).toBe(
+    assert.equal(
+      await testTool.rejectionCodeOf(db.put('t', 'k', { f: { '': 'v' } })),
       'leyyo.widecolumn.invalid-qualifier',
     );
-    expect(db.native.calls).toEqual([]);
+    testMatch.same(db.native.calls, []);
   });
 
-  it('[3.5.6] runs nothing before connect', async () => {
+  test('[3.5.6] runs nothing before connect', async () => {
     const db = FakeDatabase.create().configure({}).attach();
-    await expect(db.find('t', 'k')).rejects.toThrow(WidecolumnUnavailableError);
-    await expect(db.put('t', 'k', { f: { q: 'v' } })).rejects.toThrow(WidecolumnUnavailableError);
-    await expect(db.delete('t', 'k')).rejects.toThrow(WidecolumnUnavailableError);
-    await expect(db.scan('t')).rejects.toThrow(WidecolumnUnavailableError);
-    await expect(db.createTable('t', ['f'])).rejects.toThrow(WidecolumnUnavailableError);
-    await expect(db.dropTable('t')).rejects.toThrow(WidecolumnUnavailableError);
-    expect(testTool.codeOf(() => db.native)).toBe('leyyo.widecolumn.not-open');
+    await assert.rejects(db.find('t', 'k'), WidecolumnUnavailableError);
+    await assert.rejects(db.put('t', 'k', { f: { q: 'v' } }), WidecolumnUnavailableError);
+    await assert.rejects(db.delete('t', 'k'), WidecolumnUnavailableError);
+    await assert.rejects(db.scan('t'), WidecolumnUnavailableError);
+    await assert.rejects(db.createTable('t', ['f']), WidecolumnUnavailableError);
+    await assert.rejects(db.dropTable('t'), WidecolumnUnavailableError);
+    assert.equal(
+      testTool.codeOf(() => db.native),
+      'leyyo.widecolumn.not-open',
+    );
   });
 });
 
 describe('[3.6] scan', () => {
-  it('[3.6.1] passes the range with the default limit', async () => {
+  test('[3.6.1] passes the range with the default limit', async () => {
     const db = await opened();
     await db.scan('t');
     await db.scan('t', { prefix: 'a', limit: 5, columns: ['f'] });
     await db.scan('t', { start: 'a', end: 'b' });
     await db.scan('t', { prefix: '' });
-    expect(db.native.calls.map((c) => (c.op === 'scanRows' ? c.range : undefined))).toEqual([
-      { limit: 100, columns: [] },
-      { prefix: 'a', limit: 5, columns: [{ family: 'f' }] },
-      { start: 'a', end: 'b', limit: 100, columns: [] },
-      { limit: 100, columns: [] },
-    ]);
+    testMatch.same(
+      db.native.calls.map((c) => (c.op === 'scanRows' ? c.range : undefined)),
+      [
+        { limit: 100, columns: [] },
+        { prefix: 'a', limit: 5, columns: [{ family: 'f' }] },
+        { start: 'a', end: 'b', limit: 100, columns: [] },
+        { limit: 100, columns: [] },
+      ],
+    );
   });
 
-  it('[3.6.2] filters and decodes the rows, and keeps to the limit', async () => {
+  test('[3.6.2] filters and decodes the rows, and keeps to the limit', async () => {
     const db = await opened();
     db.native.next = [
       { key: 'a', cells: { f: { q: bytes('1') } } },
@@ -220,51 +244,55 @@ describe('[3.6] scan', () => {
       { key: 'c', cells: { f: { q: bytes('3') } } },
       { key: 'd', cells: { f: { q: bytes('4') } } },
     ];
-    expect(await db.scan('t', { columns: ['f'], limit: 2 })).toEqual([
+    testMatch.same(await db.scan('t', { columns: ['f'], limit: 2 }), [
       { key: 'a', cells: { f: { q: '1' } } },
       { key: 'c', cells: { f: { q: '3' } } },
     ]);
   });
 
-  it('[3.6.3] checks the range and the limit', async () => {
+  test('[3.6.3] checks the range and the limit', async () => {
     const db = await opened();
-    expect(await testTool.rejectionCodeOf(db.scan('t', { prefix: 'a', start: 'a' }))).toBe(
+    assert.equal(
+      await testTool.rejectionCodeOf(db.scan('t', { prefix: 'a', start: 'a' })),
       'leyyo.widecolumn.invalid-range',
     );
-    expect(await testTool.rejectionCodeOf(db.scan('t', { start: 'b', end: 'a' }))).toBe(
+    assert.equal(
+      await testTool.rejectionCodeOf(db.scan('t', { start: 'b', end: 'a' })),
       'leyyo.widecolumn.invalid-range',
     );
-    expect(await testTool.rejectionCodeOf(db.scan('t', { limit: 0 }))).toBe(
+    assert.equal(
+      await testTool.rejectionCodeOf(db.scan('t', { limit: 0 })),
       'leyyo.widecolumn.invalid-limit',
     );
-    expect(await testTool.rejectionCodeOf(db.scan('t', { limit: 1.5 }))).toBe(
+    assert.equal(
+      await testTool.rejectionCodeOf(db.scan('t', { limit: 1.5 })),
       'leyyo.widecolumn.invalid-limit',
     );
-    expect(db.native.calls).toEqual([]);
+    testMatch.same(db.native.calls, []);
   });
 
-  it('[3.6.4] a database without key order refuses scan', async () => {
+  test('[3.6.4] a database without key order refuses scan', async () => {
     const db = FakeDatabase.create().configure({}).native({ hasScan: false }).attach();
     await db.connect();
-    expect(await testTool.rejectionCodeOf(db.scan('t'))).toBe('leyyo.widecolumn.no-scan');
+    assert.equal(await testTool.rejectionCodeOf(db.scan('t')), 'leyyo.widecolumn.no-scan');
   });
 });
 
 describe('[3.7] errors', () => {
-  it('[3.7.1] maps the errors of the library, the original as the cause', async () => {
+  test('[3.7.1] maps the errors of the library, the original as the cause', async () => {
     const db = await opened();
     const original = fakeLibraryError('quota', 'too many requests');
     db.native.next = original;
     const error = await testTool.rejectionOf(db.put('t', 'k', { f: { q: 'v' } }));
-    expect(error).toBeInstanceOf(WidecolumnQuotaError);
-    expect((error as WidecolumnQuotaError).params).toMatchObject({
+    assert.ok(error instanceof WidecolumnQuotaError);
+    testMatch.like(error.params, {
       database: 'main',
       op: 'put',
     });
-    expect((error as WidecolumnQuotaError).$causes).toContain(original);
+    assert.ok(error.$causes.includes(original));
   });
 
-  it('[3.7.2] names the operation of every method', async () => {
+  test('[3.7.2] names the operation of every method', async () => {
     const db = await opened();
     const calls: [string, () => Promise<unknown>][] = [
       ['find', () => db.find('t', 'k')],
@@ -277,31 +305,31 @@ describe('[3.7] errors', () => {
     for (const [op, call] of calls) {
       db.native.next = fakeLibraryError('query');
       const error = await testTool.rejectionOf(call());
-      expect(error, op).toBeInstanceOf(WidecolumnQueryError);
-      expect((error as WidecolumnQueryError).params['op']).toBe(op);
+      assert.ok(error instanceof WidecolumnQueryError, op);
+      assert.equal(error.params['op'], op);
     }
   });
 
-  it('[3.7.3] an unknown error is WidecolumnDatabaseError; an error of the platform stays', () => {
+  test('[3.7.3] an unknown error is WidecolumnDatabaseError; an error of the platform stays', () => {
     const db = FakeDatabase.create().configure({}).attach();
-    expect(db.mapError(fakeLibraryError('other'))).toBeInstanceOf(WidecolumnDatabaseError);
-    expect(db.mapError(fakeLibraryError('other')).params['op']).toBe('native');
+    assert.ok(db.mapError(fakeLibraryError('other')) instanceof WidecolumnDatabaseError);
+    assert.equal(db.mapError(fakeLibraryError('other')).params['op'], 'native');
     const own = new WidecolumnUnavailableError({ database: 'x', op: 'y' });
-    expect(db.mapError(own)).toBe(own);
+    assert.equal(db.mapError(own), own);
     const developer = new DeveloperError('x.y', 'z');
-    expect(db.mapError(developer)).toBe(developer);
+    assert.equal(db.mapError(developer), developer);
   });
 
-  it('[3.7.4] throttling of the database is a 429, never a 504 or a 503 (2026-11-15)', () => {
+  test('[3.7.4] throttling of the database is a 429, never a 504 or a 503 (2026-11-15)', () => {
     const error = new WidecolumnQuotaError({ database: 'x', op: 'y' });
-    expect(error).toBeInstanceOf(TooManyRequestsError);
-    expect(error.params['$status']).toBe(429);
-    expect(error).not.toBeInstanceOf(GatewayTimeoutError);
+    assert.ok(error instanceof TooManyRequestsError);
+    assert.equal(error.params['$status'], 429);
+    assert.ok(!(error instanceof GatewayTimeoutError));
   });
 });
 
 describe('[3.8] injection', () => {
-  it('[3.8.1] injects a connection by its name and by its class', () => {
+  test('[3.8.1] injects a connection by its name and by its class', () => {
     @Injectable()
     class ProfileService {
       @InjectWidecolumn() accessor main!: WidecolumnBase;
@@ -312,9 +340,12 @@ describe('[3.8] injection', () => {
     const service = new ProfileService();
     const main = FakeDatabase.create().configure({}).attach();
     const profiles = FakeDatabase.create('profiles').configure({}).attach();
-    expect(service.main).toBe(main);
-    expect(service.profiles).toBe(profiles);
-    expect(service.typed).toBe(profiles);
-    expect(testTool.codeOf(() => service.wrong)).toBe('leyyo.widecolumn.wrong-class');
+    assert.equal(service.main, main);
+    assert.equal(service.profiles, profiles);
+    assert.equal(service.typed, profiles);
+    assert.equal(
+      testTool.codeOf(() => service.wrong),
+      'leyyo.widecolumn.wrong-class',
+    );
   });
 });

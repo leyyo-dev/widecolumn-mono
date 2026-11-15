@@ -1,4 +1,6 @@
-import { afterAll, beforeAll, describe, expect, it, type TestContext } from 'vitest';
+import { afterAll, beforeAll, describe, test as vitestTest, type TestContext } from 'vitest';
+import { strict as assert } from 'node:assert';
+import { testMatch } from '@leyyo/core/testing';
 import { DeveloperError } from '@leyyo/core';
 import {
   WidecolumnQueryError,
@@ -37,7 +39,7 @@ export function widecolumnSuite(file: number, target: WidecolumnSuiteTarget): vo
   const test =
     (id: string) =>
     (title: string, body: (ctx: TestContext) => Promise<void>): void => {
-      (target.gaps?.[id] === undefined ? it : it.skip)(title, body, timeoutMs);
+      (target.gaps?.[id] === undefined ? vitestTest : vitestTest.skip)(title, body, timeoutMs);
     };
 
   beforeAll(async () => {
@@ -60,7 +62,7 @@ export function widecolumnSuite(file: number, target: WidecolumnSuiteTarget): vo
     test('1.1')(`[${n}.1.1] creating a table that exists changes nothing`, async () => {
       await db.put(table, 'kept', { profile: { name: 'kept' } });
       await db.createTable(table, ['profile', 'stats']);
-      expect(await db.find(table, 'kept')).toEqual({
+      testMatch.same(await db.find(table, 'kept'), {
         key: 'kept',
         cells: { profile: { name: 'kept' } },
       });
@@ -71,7 +73,7 @@ export function widecolumnSuite(file: number, target: WidecolumnSuiteTarget): vo
       await db.createTable(other, ['profile']);
       await db.dropTable(other);
       await db.dropTable(other);
-      await expect(db.find(other, 'a')).rejects.toThrow(WidecolumnQueryError);
+      await assert.rejects(db.find(other, 'a'), WidecolumnQueryError);
     });
   });
 
@@ -81,47 +83,48 @@ export function widecolumnSuite(file: number, target: WidecolumnSuiteTarget): vo
         profile: { name: 'Ada', city: 'London' },
         stats: { visits: '3' },
       });
-      expect(await db.find(table, 'user-1')).toEqual({
+      testMatch.same(await db.find(table, 'user-1'), {
         key: 'user-1',
         cells: { profile: { name: 'Ada', city: 'London' }, stats: { visits: '3' } },
       });
     });
 
     test('2.2')(`[${n}.2.2] a missing row is undefined`, async () => {
-      expect(await db.find(table, 'missing')).toBeUndefined();
+      assert.equal(await db.find(table, 'missing'), undefined);
     });
 
     test('2.3')(`[${n}.2.3] keeps bytes as they are`, async () => {
       const bytes = Uint8Array.from([0, 1, 254, 255]);
       await db.put(table, 'bytes', { stats: { raw: bytes } });
       const row = await db.find(table, 'bytes', { as: 'bytes' });
-      expect(row?.cells['stats']?.['raw']).toEqual(bytes);
+      testMatch.same(row?.cells['stats']?.['raw'], bytes);
     });
 
     test('2.4')(`[${n}.2.4] a put adds to the row and overwrites only its own cells`, async () => {
       await db.put(table, 'user-2', { profile: { name: 'Bob', city: 'Paris' } });
       await db.put(table, 'user-2', { profile: { city: 'Rome' }, stats: { visits: '1' } });
-      expect(await db.find(table, 'user-2')).toEqual({
+      testMatch.same(await db.find(table, 'user-2'), {
         key: 'user-2',
         cells: { profile: { name: 'Bob', city: 'Rome' }, stats: { visits: '1' } },
       });
     });
 
     test('2.5')(`[${n}.2.5] reads only the families and columns asked for`, async () => {
-      expect(await db.find(table, 'user-1', { columns: ['stats'] })).toEqual({
+      testMatch.same(await db.find(table, 'user-1', { columns: ['stats'] }), {
         key: 'user-1',
         cells: { stats: { visits: '3' } },
       });
-      expect(await db.find(table, 'user-1', { columns: ['profile:name', 'stats:visits'] })).toEqual(
+      testMatch.same(
+        await db.find(table, 'user-1', { columns: ['profile:name', 'stats:visits'] }),
         { key: 'user-1', cells: { profile: { name: 'Ada' }, stats: { visits: '3' } } },
       );
-      expect(await db.find(table, 'user-1', { columns: ['profile:missing'] })).toBeUndefined();
+      assert.equal(await db.find(table, 'user-1', { columns: ['profile:missing'] }), undefined);
     });
 
     test('2.6')(`[${n}.2.6] keeps keys and values of any characters`, async () => {
       const key = 'ü/ş #?%:é 1';
       await db.put(table, key, { profile: { 'na/me #?': 'Çağ ✓' } });
-      expect(await db.find(table, key)).toEqual({
+      testMatch.same(await db.find(table, key), {
         key,
         cells: { profile: { 'na/me #?': 'Çağ ✓' } },
       });
@@ -135,12 +138,12 @@ export function widecolumnSuite(file: number, target: WidecolumnSuiteTarget): vo
         stats: { visits: '7' },
       });
       await db.delete(table, 'user-3', ['profile:city']);
-      expect(await db.find(table, 'user-3')).toEqual({
+      testMatch.same(await db.find(table, 'user-3'), {
         key: 'user-3',
         cells: { profile: { name: 'Cem' }, stats: { visits: '7' } },
       });
       await db.delete(table, 'user-3', ['stats']);
-      expect(await db.find(table, 'user-3')).toEqual({
+      testMatch.same(await db.find(table, 'user-3'), {
         key: 'user-3',
         cells: { profile: { name: 'Cem' } },
       });
@@ -148,7 +151,7 @@ export function widecolumnSuite(file: number, target: WidecolumnSuiteTarget): vo
 
     test('3.2')(`[${n}.3.2] deletes a row, and a missing one quietly`, async () => {
       await db.delete(table, 'user-3');
-      expect(await db.find(table, 'user-3')).toBeUndefined();
+      assert.equal(await db.find(table, 'user-3'), undefined);
       await db.delete(table, 'user-3');
       await db.delete(table, 'user-3', ['profile:name']);
     });
@@ -183,37 +186,37 @@ export function widecolumnSuite(file: number, target: WidecolumnSuiteTarget): vo
     };
 
     scanTest('4.1', `[${n}.4.1] reads every row in key order`, async () => {
-      expect(keysOf(await db.scan(scanned))).toEqual(keys);
+      testMatch.same(keysOf(await db.scan(scanned)), keys);
     });
 
     scanTest('4.2', `[${n}.4.2] reads the rows of a prefix`, async () => {
       const rows = await db.scan(scanned, { prefix: 'b-' });
-      expect(rows).toEqual([
+      testMatch.same(rows, [
         { key: 'b-1', cells: { profile: { name: 'b-1' }, stats: { first: 'yes' } } },
         { key: 'b-2', cells: { profile: { name: 'b-2' } } },
       ]);
     });
 
     scanTest('4.3', `[${n}.4.3] reads a range, the end left out, up to the limit`, async () => {
-      expect(keysOf(await db.scan(scanned, { start: 'a-2', end: 'b-2' }))).toEqual([
+      testMatch.same(keysOf(await db.scan(scanned, { start: 'a-2', end: 'b-2' })), [
         'a-2',
         'a-3',
         'b-1',
       ]);
-      expect(keysOf(await db.scan(scanned, { start: 'a-2', limit: 2 }))).toEqual(['a-2', 'a-3']);
-      expect(keysOf(await db.scan(scanned, { end: 'a-3' }))).toEqual(['a-1', 'a-2']);
+      testMatch.same(keysOf(await db.scan(scanned, { start: 'a-2', limit: 2 })), ['a-2', 'a-3']);
+      testMatch.same(keysOf(await db.scan(scanned, { end: 'a-3' })), ['a-1', 'a-2']);
     });
 
     scanTest('4.4', `[${n}.4.4] leaves out rows without the columns asked for`, async () => {
       const rows = await db.scan(scanned, { columns: ['stats:first'], limit: 2 });
-      expect(rows).toEqual([
+      testMatch.same(rows, [
         { key: 'a-1', cells: { stats: { first: 'yes' } } },
         { key: 'b-1', cells: { stats: { first: 'yes' } } },
       ]);
     });
 
     scanTest('4.5', `[${n}.4.5] a prefix without rows gives none`, async () => {
-      expect(await db.scan(scanned, { prefix: 'z' })).toEqual([]);
+      testMatch.same(await db.scan(scanned, { prefix: 'z' }), []);
     });
 
     test('4.6')(`[${n}.4.6] a database without key order refuses scan`, async (ctx) => {
@@ -221,23 +224,19 @@ export function widecolumnSuite(file: number, target: WidecolumnSuiteTarget): vo
         ctx.skip();
         return;
       }
-      await expect(db.scan(scanned)).rejects.toThrow(DeveloperError);
+      await assert.rejects(db.scan(scanned), DeveloperError);
     });
   });
 
   describe(`[${n}.5] errors`, () => {
     test('5.1')(`[${n}.5.1] an unknown table is WidecolumnQueryError`, async () => {
       const missing = `${table}missing`;
-      await expect(db.find(missing, 'a')).rejects.toThrow(WidecolumnQueryError);
-      await expect(db.put(missing, 'a', { profile: { name: 'x' } })).rejects.toThrow(
-        WidecolumnQueryError,
-      );
+      await assert.rejects(db.find(missing, 'a'), WidecolumnQueryError);
+      await assert.rejects(db.put(missing, 'a', { profile: { name: 'x' } }), WidecolumnQueryError);
     });
 
     test('5.2')(`[${n}.5.2] an unknown family is WidecolumnQueryError`, async () => {
-      await expect(db.put(table, 'a', { missing: { name: 'x' } })).rejects.toThrow(
-        WidecolumnQueryError,
-      );
+      await assert.rejects(db.put(table, 'a', { missing: { name: 'x' } }), WidecolumnQueryError);
     });
 
     test('5.3')(`[${n}.5.3] the error names the connection and the operation`, async () => {
@@ -245,8 +244,8 @@ export function widecolumnSuite(file: number, target: WidecolumnSuiteTarget): vo
         () => undefined,
         (e: unknown) => e,
       );
-      expect(error).toBeInstanceOf(WidecolumnQueryError);
-      expect((error as WidecolumnQueryError).params).toMatchObject({
+      assert.ok(error instanceof WidecolumnQueryError);
+      testMatch.like(error.params, {
         database: db.name,
         op: 'find',
       });
@@ -256,8 +255,8 @@ export function widecolumnSuite(file: number, target: WidecolumnSuiteTarget): vo
   describe(`[${n}.6] connection`, () => {
     test('6.1')(`[${n}.6.1] answers ping and gives the native client while open`, async () => {
       await db.ping();
-      expect(db.isConnected).toBe(true);
-      expect(db.native).toBeDefined();
+      assert.equal(db.isConnected, true);
+      assert.notEqual(db.native, undefined);
     });
 
     test('6.2')(
@@ -266,13 +265,14 @@ export function widecolumnSuite(file: number, target: WidecolumnSuiteTarget): vo
         const other = target.attach(`suite-${suffix}-closed`);
         await other.connect();
         await other.close();
-        expect(other.isConnected).toBe(false);
-        await expect(other.find(table, 'user-1')).rejects.toThrow(WidecolumnUnavailableError);
-        await expect(other.put(table, 'a', { profile: { name: 'x' } })).rejects.toThrow(
+        assert.equal(other.isConnected, false);
+        await assert.rejects(other.find(table, 'user-1'), WidecolumnUnavailableError);
+        await assert.rejects(
+          other.put(table, 'a', { profile: { name: 'x' } }),
           WidecolumnUnavailableError,
         );
-        await expect(other.ping()).rejects.toThrow(WidecolumnUnavailableError);
-        expect(() => other.native).toThrow(DeveloperError);
+        await assert.rejects(other.ping(), WidecolumnUnavailableError);
+        assert.throws(() => other.native, DeveloperError);
       },
     );
   });

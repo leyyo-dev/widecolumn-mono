@@ -1,4 +1,5 @@
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, test, vi } from 'vitest';
+import { strict as assert } from 'node:assert';
 import {
   config,
   connections,
@@ -9,7 +10,7 @@ import {
   sourceHookTool,
   type SourceOpened,
 } from '@leyyo/core';
-import { testTool } from '@leyyo/core/testing';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   WidecolumnAuthenticationError,
   WidecolumnQueryError,
@@ -67,7 +68,7 @@ describe.skipIf(points === undefined)('[2] Cassandra server', () => {
   });
 
   describe('[2.7] CQL', () => {
-    it('[2.7.1] runs a statement with positional and named parameters', async () => {
+    test('[2.7.1] runs a statement with positional and named parameters', async () => {
       const db = WidecolumnCassandra.create('cql').configure(options).attach();
       await db.connect();
       const table = `leyyocql${String(process.pid)}`;
@@ -77,10 +78,10 @@ describe.skipIf(points === undefined)('[2] Cassandra server', () => {
         `SELECT qualifier FROM "${table}" WHERE key = ?`,
         ['k'],
       );
-      expect(rows).toEqual([{ qualifier: 'q' }]);
+      testMatch.same(rows, [{ qualifier: 'q' }]);
       const named = await db.execute(`SELECT key FROM "${table}" WHERE key = :key`, { key: 'k' });
-      expect(named.rows).toHaveLength(1);
-      await expect(db.execute('SELEC 1')).rejects.toThrow(WidecolumnQueryError);
+      assert.equal(named.rows.length, 1);
+      await assert.rejects(db.execute('SELEC 1'), WidecolumnQueryError);
       await db.dropTable(table);
       await db.close();
     });
@@ -88,20 +89,20 @@ describe.skipIf(points === undefined)('[2] Cassandra server', () => {
 });
 
 describe('[3.1] Cassandra without a server', () => {
-  it('[3.1.1] the keyspace is required', async () => {
+  test('[3.1.1] the keyspace is required', async () => {
     const db = WidecolumnCassandra.create('no-keyspace')
       .configure({ contactPoints: ['localhost'], localDataCenter: 'dc1', keyspace: '' })
       .attach();
-    await expect(db.connect()).rejects.toThrow(DeveloperError);
+    await assert.rejects(db.connect(), DeveloperError);
   });
 
-  it('[3.1.2] maps the errors of the driver by their class and code', () => {
+  test('[3.1.2] maps the errors of the driver by their class and code', () => {
     const db = WidecolumnCassandra.create('errors')
       .configure({ contactPoints: ['localhost'], localDataCenter: 'dc1', keyspace: 'ks' })
       .attach();
     const { errors, types } = cassandra;
     const codes = types.responseErrorCodes;
-    const cases: [Error, unknown][] = [
+    const cases: [Error, abstract new (...args: never[]) => object][] = [
       [new errors.NoHostAvailableError({}), WidecolumnUnavailableError],
       [new errors.OperationTimedOutError('slow'), WidecolumnTimeoutError],
       [new errors.AuthenticationError('no'), WidecolumnAuthenticationError],
@@ -115,17 +116,17 @@ describe('[3.1] Cassandra without a server', () => {
       [new errors.ResponseError(codes.unavailableException, 'x'), WidecolumnTimeoutError],
     ];
     for (const [error, cls] of cases) {
-      expect(db.mapError(error), error.message).toBeInstanceOf(cls);
+      assert.ok(db.mapError(error) instanceof cls, error.message);
     }
   });
 
-  it('[3.1.3] refuses scan and runs nothing before connect', async () => {
+  test('[3.1.3] refuses scan and runs nothing before connect', async () => {
     const db = WidecolumnCassandra.create('closed')
       .configure({ contactPoints: ['localhost'], localDataCenter: 'dc1', keyspace: 'ks' })
       .attach();
-    expect(db.hasScan).toBe(false);
-    await expect(db.scan('t')).rejects.toThrow(DeveloperError);
-    await expect(db.execute('SELECT 1')).rejects.toThrow(WidecolumnUnavailableError);
+    assert.equal(db.hasScan, false);
+    await assert.rejects(db.scan('t'), DeveloperError);
+    await assert.rejects(db.execute('SELECT 1'), WidecolumnUnavailableError);
   });
 });
 
@@ -135,7 +136,7 @@ describe('[3.2] config', () => {
     vi.unstubAllEnvs();
   });
 
-  it('[3.2.1] the main connection reads WIDECOLUMN_CASSANDRA_*, another name its own keys', () => {
+  test('[3.2.1] the main connection reads WIDECOLUMN_CASSANDRA_*, another name its own keys', () => {
     vi.stubEnv('WIDECOLUMN_CASSANDRA_CONTACT_POINTS', 'one:9042;two');
     vi.stubEnv('WIDECOLUMN_CASSANDRA_LOCAL_DATA_CENTER', 'dc1');
     vi.stubEnv('WIDECOLUMN_CASSANDRA_KEYSPACE', 'app');
@@ -150,13 +151,13 @@ describe('[3.2] config', () => {
       .configure(WIDECOLUMN_CASSANDRA_CONFIG)
       .attach();
     config.load({ sources: [envSource()] });
-    expect(main.$leyyo.options()).toMatchObject({
+    testMatch.like(main.$leyyo.options(), {
       contactPoints: ['one:9042', 'two'],
       localDataCenter: 'dc1',
       keyspace: 'app',
       timeoutMs: 5000,
     });
-    expect(profiles.$leyyo.options()).toMatchObject({
+    testMatch.like(profiles.$leyyo.options(), {
       contactPoints: ['three'],
       localDataCenter: 'dc2',
       keyspace: 'profiles',
@@ -186,7 +187,7 @@ describe('[3.3] hooks', () => {
     vi.unstubAllEnvs();
   });
 
-  it('[3.3.1] the password given in options reaches a hook as a digest, never in clear', async () => {
+  test('[3.3.1] the password given in options reaches a hook as a digest, never in clear', async () => {
     const events: SourceOpened[] = [];
     widecolumns.hook({ opened: (e) => void events.push(e) }, { digestKey: key });
     const db = WidecolumnCassandra.create()
@@ -200,7 +201,7 @@ describe('[3.3] hooks', () => {
       .attach();
     await db.connect();
     await testTool.flush();
-    expect(events[0]).toMatchObject({
+    testMatch.like(events[0], {
       area: 'widecolumn',
       tech: 'cassandra',
       name: 'main',
@@ -212,12 +213,12 @@ describe('[3.3] hooks', () => {
         user: 'app',
       },
     });
-    expect(events[0]?.fields['password']).toEqual(sourceHookTool.digest('the-password', key));
-    expect(JSON.stringify(events)).not.toContain('the-password');
+    testMatch.same(events[0]?.fields['password'], sourceHookTool.digest('the-password', key));
+    assert.ok(!JSON.stringify(events).includes('the-password'));
     await db.close();
   });
 
-  it('[3.3.2] a hook without a key leaves the secret out and names it in omitted', async () => {
+  test('[3.3.2] a hook without a key leaves the secret out and names it in omitted', async () => {
     const transport = testTool.transport();
     widecolumns.hook(transport);
     const db = WidecolumnCassandra.create()
@@ -231,8 +232,8 @@ describe('[3.3] hooks', () => {
       .attach();
     await db.connect();
     await testTool.flush();
-    expect(transport.sent[0]?.data).toMatchObject({ omitted: ['password'] });
-    expect(JSON.stringify(transport.sent)).not.toContain('the-password');
+    testMatch.like(transport.sent[0]?.data, { omitted: ['password'] });
+    assert.ok(!JSON.stringify(transport.sent).includes('the-password'));
     await db.close();
   });
 });
@@ -245,7 +246,7 @@ describe('[3.4] execute and the connection', () => {
     vi.restoreAllMocks();
   });
 
-  it('[3.4.1] execute tells the connection its result, like the row methods', async () => {
+  test('[3.4.1] execute tells the connection its result, like the row methods', async () => {
     const { errors } = cassandra;
     let next: Error | undefined;
     const native = {
@@ -265,24 +266,24 @@ describe('[3.4] execute and the connection', () => {
     const host = new WidecolumnHost();
     await host.connect();
     next = new errors.OperationTimedOutError('slow');
-    await expect(db.execute('SELECT 1')).rejects.toBeInstanceOf(WidecolumnTimeoutError);
-    expect(connections.find('widecolumn', 'cql')?.isUp).toBe(true);
+    await assert.rejects(db.execute('SELECT 1'), WidecolumnTimeoutError);
+    assert.equal(connections.find('widecolumn', 'cql')?.isUp, true);
     next = new errors.NoHostAvailableError({});
-    await expect(db.execute('SELECT 1')).rejects.toBeInstanceOf(WidecolumnUnavailableError);
-    expect(connections.find('widecolumn', 'cql')?.isUp).toBe(false);
+    await assert.rejects(db.execute('SELECT 1'), WidecolumnUnavailableError);
+    assert.equal(connections.find('widecolumn', 'cql')?.isUp, false);
     // Down: the next statement fails at once, without reaching the driver.
     next = undefined;
-    await expect(db.execute('SELECT 1')).rejects.toBeInstanceOf(WidecolumnUnavailableError);
+    await assert.rejects(db.execute('SELECT 1'), WidecolumnUnavailableError);
     await host.close();
   });
 });
 
 describe('[3.5] sealed fields', () => {
-  it('[3.5.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
+  test('[3.5.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
     const sealed = registry
       .decoratorsOf(WidecolumnCassandraConfig, { def: registry.get(Sealed) })
       .map((e) => e.member)
       .sort();
-    expect(sealed).toEqual(['contactPoints', 'keyspace', 'localDataCenter', 'password', 'user']);
+    testMatch.same(sealed, ['contactPoints', 'keyspace', 'localDataCenter', 'password', 'user']);
   });
 });
