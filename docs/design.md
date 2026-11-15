@@ -206,6 +206,9 @@ Taken on 2026-11-07:
 5. **Cassandra's table shape.** `(key text, family text, qualifier text, value blob, PRIMARY KEY
 ((key), family, qualifier))`: a row is a partition, so a `put` (an unlogged batch of one
    partition) is atomic and isolated. The keyspace is required and never created by the driver.
+   A read of a row follows the driver's `pageState` through every page of the partition (5000
+   cells a page): one `execute` gives only the first page, and a wider row was cut off silently
+   before (2026-11-15).
 6. **Azure's entities.** One entity per cell: `PartitionKey` the row key, `RowKey`
    `family:qualifier`, the bytes in `value` (64 KiB at most). `/ \ # ?`, the control characters
    and `%` are escaped as `%XX` in keys, which the service does not take.

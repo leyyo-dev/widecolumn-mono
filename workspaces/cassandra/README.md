@@ -60,10 +60,14 @@ await profiles.execute('SELECT * FROM orders WHERE customer_id = ?', [customerId
 
 The row methods keep their tables in one shape, a wide row per key:
 `(key text, family text, qualifier text, value blob, PRIMARY KEY ((key), family, qualifier))`.
-A row is one partition, so a `put` is atomic. Rows are spread by a hash of their key, so `scan`
-is refused (`hasScan` is `false`), and families are not checked. The application's own tables are
+A row is one partition, so a `put` is atomic. A `find` reads the whole partition page by page
+(5000 cells a page, following the driver's `pageState`), so a wide row is never cut off. Rows are
+spread by a hash of their key, so `scan` is refused (`hasScan` is `false`), and families are not
+checked. The application's own tables are
 reached with `execute(cql, params?)`, prepared, with `?` and an array or `:name` and an object;
-it is measured (`op` `execute`) and tells an optional connection its state like the row methods.
+it is measured (`op` `execute`) and tells an optional connection its state like the row methods;
+it gives the rows of the first page only (the driver's `fetchSize`, 5000), so a larger result is
+read through `native` with paging.
 The keyspace is required and must exist. `timeoutMs` is the driver's `readTimeout`. `native` is
 the cassandra-driver `Client`.
 

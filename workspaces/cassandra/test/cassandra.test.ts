@@ -85,6 +85,25 @@ describe.skipIf(points === undefined)('[2] Cassandra server', () => {
       await db.dropTable(table);
       await db.close();
     });
+
+    test('[2.7.2] a row of more cells than a page (5000) is read whole', async () => {
+      const db = WidecolumnCassandra.create('wide').configure(options).attach();
+      await db.connect();
+      const table = `leyyowide${String(process.pid)}`;
+      await db.createTable(table, ['f']);
+      for (let part = 0; part < 12; part++) {
+        const cells: Record<string, string> = {};
+        for (let index = part * 500; index < (part + 1) * 500; index++) {
+          cells[`q${String(index)}`] = String(index);
+        }
+        await db.put(table, 'k', { f: cells });
+      }
+      const row = await db.find(table, 'k');
+      assert.equal(Object.keys(row?.cells['f'] ?? {}).length, 6000);
+      assert.equal(row?.cells['f']?.['q5999'], '5999');
+      await db.dropTable(table);
+      await db.close();
+    }, 60_000);
   });
 });
 
@@ -275,6 +294,47 @@ describe('[3.4] execute and the connection', () => {
     next = undefined;
     await assert.rejects(db.execute('SELECT 1'), WidecolumnUnavailableError);
     await host.close();
+  });
+
+  test('[3.4.2] a row wider than a page is read whole, page by page', async () => {
+    // 12 001 cells: three pages of the driver's 5000 rows.
+    const cells = Array.from({ length: 12_001 }, (_, index) => ({
+      family: 'f',
+      qualifier: `q${String(index)}`,
+      value: Buffer.from(String(index)),
+    }));
+    const asked: (string | undefined)[] = [];
+    const native = {
+      execute: (
+        _cql: string,
+        _params: unknown[],
+        options: { fetchSize?: number; pageState?: string },
+      ) => {
+        asked.push(options.pageState);
+        const size = options.fetchSize ?? 5000;
+        const from = options.pageState === undefined ? 0 : Number(options.pageState);
+        const to = Math.min(cells.length, from + size);
+        return Promise.resolve({
+          rows: cells.slice(from, to),
+          pageState: to < cells.length ? String(to) : null,
+        });
+      },
+    };
+    const proto = WidecolumnCassandra.prototype as unknown as {
+      open(): Promise<unknown>;
+      shut(native: unknown): Promise<void>;
+    };
+    vi.spyOn(proto, 'open').mockResolvedValue(native);
+    vi.spyOn(proto, 'shut').mockResolvedValue(undefined);
+    const db = WidecolumnCassandra.create('wide')
+      .configure({ contactPoints: ['cassandra'], localDataCenter: 'dc1', keyspace: 'app' })
+      .attach();
+    await db.connect();
+    const row = await db.find('t', 'k');
+    assert.equal(Object.keys(row?.cells['f'] ?? {}).length, 12_001);
+    assert.equal(row?.cells['f']?.['q12000'], '12000');
+    testMatch.same(asked, [undefined, '5000', '10000']);
+    await db.close();
   });
 });
 

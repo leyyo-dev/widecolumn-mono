@@ -43,6 +43,12 @@ export class WidecolumnCassandraSetup extends WidecolumnSetup<
 
 const log = logger.named('leyyo.widecolumn.cassandra');
 
+/**
+ * The cells a read of a row asks for at a time (the driver's own default page); a wider row is
+ * read in further pages, never cut off.
+ */
+const READ_PAGE_ROWS = 5000;
+
 /** The keys of the client's options that the options of the connection set. */
 const OWN_KEYS = ['contactPoints', 'localDataCenter', 'keyspace', 'credentials'] as const;
 
@@ -214,20 +220,28 @@ export class WidecolumnCassandra extends WidecolumnBase<Client, WidecolumnCassan
     table: string,
     key: string,
   ): Promise<WidecolumnRawRow | undefined> {
-    // The whole partition is read; the base keeps the columns asked for.
-    const result = await native.execute(
-      `SELECT family, qualifier, value FROM ${this._quote(table)} WHERE key = ?`,
-      [key],
-      this._query,
-    );
+    // The whole partition is read, page by page (one `execute` gives only the first page of
+    // `fetchSize` rows); the base keeps the columns asked for.
+    const cql = `SELECT family, qualifier, value FROM ${this._quote(table)} WHERE key = ?`;
     const cells: Record<string, Record<string, Uint8Array>> = {};
-    for (const row of result.rows) {
-      const family = row['family'] as string;
-      const value = row['value'] as Uint8Array | null;
-      cells[family] ??= {};
-      cells[family][row['qualifier'] as string] =
-        value === null ? new Uint8Array() : new Uint8Array(value);
-    }
+    let pageState: string | undefined;
+    do {
+      const result = await native.execute(cql, [key], {
+        ...this._query,
+        fetchSize: READ_PAGE_ROWS,
+        ...(pageState === undefined ? {} : { pageState }),
+      });
+      for (const row of result.rows) {
+        const family = row['family'] as string;
+        const value = row['value'] as Uint8Array | null;
+        cells[family] ??= {};
+        cells[family][row['qualifier'] as string] =
+          value === null ? new Uint8Array() : new Uint8Array(value);
+      }
+      // Typed as a string, but `null` after the last page.
+      const next: unknown = result.pageState;
+      pageState = typeof next === 'string' && next !== '' ? next : undefined;
+    } while (pageState !== undefined);
     return Object.keys(cells).length === 0 ? undefined : { key, cells };
   }
 
