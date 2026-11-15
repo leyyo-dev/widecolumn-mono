@@ -154,7 +154,7 @@ One class per kind (`err.1.2`), in `@leyyo/widecolumn`; no class carries a code 
 | `WidecolumnUnavailableError`    | `ServiceUnavailableError` | the server cannot be reached, the connection broke             |
 | `WidecolumnAuthenticationError` | `BaseError` (500)         | the credentials were refused or have no right: a setup problem |
 | `WidecolumnTimeoutError`        | `GatewayTimeoutError`     | one operation timed out, too few replicas, aborted             |
-| `WidecolumnQuotaError`          | `GatewayTimeoutError`     | a rate limit, a quota, throttling of the server                |
+| `WidecolumnQuotaError`          | `TooManyRequestsError`    | a rate limit, a quota, throttling of the server (429)          |
 | `WidecolumnQueryError`          | `BaseError`               | an unknown table or family, a wrong key, value or CQL          |
 | `WidecolumnDatabaseError`       | `BaseError`               | any other failure of the database or its library               |
 
@@ -162,8 +162,10 @@ Params: `database` (the connection name) and `op` (`find`, `put`, `delete`, `sca
 `createTable`, `dropTable`, `ping`, `connect`, `close`, `execute`). Never the values of the cells.
 
 Only `WidecolumnUnavailableError` marks an optional connection down (2026-11-14); the other
-classes fail that call only. Throttling is a 504 like a timeout, never a 429: the service's own
-dependency throttled it, not its caller. Cassandra's `execute` is measured and reported like the
+classes fail that call only. Throttling is a 429 (`WidecolumnQuotaError` extends
+`TooManyRequestsError`), never a 504 or a 503: the user's decision of 2026-11-15 for every leyyo
+package; before, it was a 504 like a timeout. A timeout stays a 504; neither marks a connection
+down. Cassandra's `execute` is measured and reported like the
 row methods (the operation `execute`).
 
 ## 9. Tests
@@ -226,3 +228,8 @@ op, result}` and `widecolumn_operation_duration_seconds{connection, op}`, measur
 options?)` attaches a `WidecolumnHook` (`= SourceHook`) or a transport; the base tells them `opened`
     after a connection opened and `closed` after it closed (channels `widecolumn.opened`,
     `widecolumn.closed`), with the secrets of the driver's config as digests.
+13. **Throttling is a 429** (the user, 2026-11-15). A rate limit, a quota or throttling of the
+    database (Cassandra's overloaded, Bigtable's `RESOURCE_EXHAUSTED`, HBase's quota exceptions,
+    Azure's 429 and `ServerBusy` 503) is `WidecolumnQuotaError`, a `TooManyRequestsError` (429),
+    in every leyyo package; never a 504 and never a 503. A timeout stays `WidecolumnTimeoutError`
+    (504). Neither marks a connection down; only `WidecolumnUnavailableError` does.

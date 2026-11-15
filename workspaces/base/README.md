@@ -69,7 +69,7 @@ options. A config is on demand: importing a driver makes no key required.
 
 Errors: `WidecolumnUnavailableError` (503: the server cannot be reached, the connection broke),
 `WidecolumnTimeoutError` (504: one operation timed out or was given up), `WidecolumnQuotaError`
-(504: the server throttled it), `WidecolumnAuthenticationError` (500: refused credentials or a
+(429: the server throttled it), `WidecolumnAuthenticationError` (500: refused credentials or a
 missing right, a setup problem), `WidecolumnQueryError` and `WidecolumnDatabaseError` for
 anything else. The original error is the cause.
 
@@ -167,7 +167,7 @@ The error classes the package defines.
 | `WidecolumnAuthenticationError` | `BaseError`               | Wide-column database {{database}} refused the credentials or a right ({{op}})         |
 | `WidecolumnDatabaseError`       | `BaseError`               | Wide-column database {{database}} failed ({{op}})                                     |
 | `WidecolumnQueryError`          | `BaseError`               | Wide-column database {{database}} could not run the operation ({{op}})                |
-| `WidecolumnQuotaError`          | `GatewayTimeoutError`     | Wide-column database {{database}} refused the operation: a limit was reached ({{op}}) |
+| `WidecolumnQuotaError`          | `TooManyRequestsError`    | Wide-column database {{database}} refused the operation: a limit was reached ({{op}}) |
 | `WidecolumnTimeoutError`        | `GatewayTimeoutError`     | Wide-column database {{database}} did not finish the operation in time ({{op}})       |
 | `WidecolumnUnavailableError`    | `ServiceUnavailableError` | Wide-column database {{database}} is unavailable ({{op}})                             |
 

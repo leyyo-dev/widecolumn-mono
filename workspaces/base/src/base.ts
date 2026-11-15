@@ -8,17 +8,23 @@ import {
   type SourceSettings,
   sourceHookTool,
 } from '@leyyo/core';
-import {
-  WidecolumnAuthenticationError,
-  WidecolumnDatabaseError,
-  WidecolumnQueryError,
-  WidecolumnQuotaError,
-  WidecolumnTimeoutError,
-  WidecolumnUnavailableError,
-  type WidecolumnErrorClass,
-} from './errors.ts';
+import { WidecolumnAuthenticationError } from './widecolumn-authentication.error.ts';
+import { WidecolumnDatabaseError } from './widecolumn-database.error.ts';
+import { WidecolumnQueryError } from './widecolumn-query.error.ts';
+import { WidecolumnQuotaError } from './widecolumn-quota.error.ts';
+import { WidecolumnTimeoutError } from './widecolumn-timeout.error.ts';
+import { WidecolumnUnavailableError } from './widecolumn-unavailable.error.ts';
 import { widecolumnHooks, type WidecolumnHook } from './hooks.ts';
 import { widecolumnMetrics, type WidecolumnOperation } from './metrics.ts';
+
+/** One of the error classes of the package; a driver maps the errors of its library to them. */
+export type WidecolumnErrorClass =
+  | typeof WidecolumnUnavailableError
+  | typeof WidecolumnAuthenticationError
+  | typeof WidecolumnTimeoutError
+  | typeof WidecolumnQuotaError
+  | typeof WidecolumnQueryError
+  | typeof WidecolumnDatabaseError;
 
 /** A value written to a cell: a text (stored as UTF-8) or bytes. */
 export type WidecolumnValue = string | Uint8Array;

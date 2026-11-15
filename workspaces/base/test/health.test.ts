@@ -48,7 +48,7 @@ describe('[5.1] health checks', () => {
     const cases: [FakeLibraryError, unknown, number | undefined][] = [
       [fakeLibraryError('auth', 'permission denied'), WidecolumnAuthenticationError, undefined],
       [fakeLibraryError('timeout', 'read timeout'), WidecolumnTimeoutError, 504],
-      [fakeLibraryError('quota', 'throttled'), WidecolumnQuotaError, 504],
+      [fakeLibraryError('quota', 'throttled'), WidecolumnQuotaError, 429],
     ];
     for (const [error, cls, status] of cases) {
       cache.native.next = error;

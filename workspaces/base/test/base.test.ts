@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { DeveloperError, Injectable } from '@leyyo/core';
+import { DeveloperError, GatewayTimeoutError, Injectable, TooManyRequestsError } from '@leyyo/core';
 import { testTool } from '@leyyo/core/testing';
 import {
   InjectWidecolumn,
@@ -290,6 +290,13 @@ describe('[3.7] errors', () => {
     expect(db.mapError(own)).toBe(own);
     const developer = new DeveloperError('x.y', 'z');
     expect(db.mapError(developer)).toBe(developer);
+  });
+
+  it('[3.7.4] throttling of the database is a 429, never a 504 or a 503 (2026-11-15)', () => {
+    const error = new WidecolumnQuotaError({ database: 'x', op: 'y' });
+    expect(error).toBeInstanceOf(TooManyRequestsError);
+    expect(error.params['$status']).toBe(429);
+    expect(error).not.toBeInstanceOf(GatewayTimeoutError);
   });
 });
 

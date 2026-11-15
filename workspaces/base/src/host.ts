@@ -6,7 +6,7 @@ import {
   OnShutdown,
   packageGuard,
 } from '@leyyo/core';
-import { WidecolumnUnavailableError } from './errors.ts';
+import { WidecolumnUnavailableError } from './widecolumn-unavailable.error.ts';
 import { widecolumnMetrics } from './metrics.ts';
 import { healthChecks, widecolumns, type WidecolumnPoolImpl } from './pool.ts';
 

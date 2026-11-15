@@ -17,15 +17,13 @@ export {
   type WidecolumnScanOptions,
   type WidecolumnValue,
 } from './base.ts';
-export {
-  WidecolumnAuthenticationError,
-  WidecolumnDatabaseError,
-  WidecolumnQueryError,
-  WidecolumnQuotaError,
-  WidecolumnTimeoutError,
-  WidecolumnUnavailableError,
-  type WidecolumnErrorClass,
-} from './errors.ts';
+export { WidecolumnAuthenticationError } from './widecolumn-authentication.error.ts';
+export { WidecolumnDatabaseError } from './widecolumn-database.error.ts';
+export { WidecolumnQueryError } from './widecolumn-query.error.ts';
+export { WidecolumnQuotaError } from './widecolumn-quota.error.ts';
+export { WidecolumnTimeoutError } from './widecolumn-timeout.error.ts';
+export { WidecolumnUnavailableError } from './widecolumn-unavailable.error.ts';
+export type { WidecolumnErrorClass } from './base.ts';
 export { WidecolumnHost } from './host.ts';
 export {
   widecolumnMetrics,
