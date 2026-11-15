@@ -19,6 +19,12 @@ export interface WidecolumnCassandraOptions extends WidecolumnOptions {
   readonly user?: string | undefined;
   /** The password of the user. */
   readonly password?: string | undefined;
+  /**
+   * The most rows `execute` reads, page by page; a larger result fails with
+   * `WidecolumnQueryError`. `WIDECOLUMN_CASSANDRA_EXECUTE_MAX_ROWS` (100 000) when missing, no
+   * limit with `0`.
+   */
+  readonly executeMaxRows?: number | undefined;
 }
 
 /**
@@ -38,6 +44,11 @@ export class WidecolumnCassandraConfig implements WidecolumnCassandraOptions {
   @Field('text | undefined') @Sealed() user: string | undefined;
   /** `WIDECOLUMN_CASSANDRA_PASSWORD`: the password of the user. */
   @Field('text | undefined') @Secret() @Sealed() password: string | undefined;
-  /** `WIDECOLUMN_CASSANDRA_TIMEOUT_MS`: how long one operation may take; no limit when missing. */
+  /** `WIDECOLUMN_CASSANDRA_TIMEOUT_MS`: how long one request may take (the driver's `readTimeout`); the driver's 12 s when missing, no limit with `0`. */
   @Field('integer | undefined') timeoutMs: number | undefined;
+  /**
+   * `WIDECOLUMN_CASSANDRA_EXECUTE_MAX_ROWS`: the most rows `execute` reads, page by page; a larger
+   * result fails; 100 000 when missing, no limit with `0`.
+   */
+  @Field('integer | undefined') executeMaxRows: number | undefined;
 }

@@ -54,18 +54,22 @@ class ProfileService {
 
 Every driver follows the leyyo `dsr` rule: `.configure(...)` takes the options (`timeoutMs` and
 the driver's own) or the driver's config, read at bootstrap; `.native(...)` takes the library's own
-options. A config is on demand: importing a driver makes no key required.
+options. A config is on demand: importing a driver makes no key required. The shared limits have
+defaults (`WIDECOLUMN_LIMIT_DEFAULTS`, `0` turns each off): `timeoutMs` 5 minutes per operation
+(Cassandra and HBase keep their library's own bound when it is missing) and `maxScanRows` 100 000,
+the most rows one scan reads: a larger `limit` is lowered to it (`g:pag.2.7`), with a warning
+logged once per connection. A connection that fails to close at shutdown is logged as a warning.
 
-| Member                                                     | What it does                                                                |
-| ---------------------------------------------------------- | --------------------------------------------------------------------------- |
-| `createTable(table, families)`, `dropTable(table)`         | creates a table when it is missing, drops one when it exists                |
-| `put(table, key, cells)`                                   | writes cells (`{ family: { qualifier: value } }`), atomic per row           |
-| `find(table, key, { columns?, as? })`                      | the row, or `undefined`; values as text, or bytes with `as: 'bytes'`        |
-| `delete(table, key, columns?)`                             | the row, or its families (`profile`) and columns (`profile:name`)           |
-| `scan(table, { prefix?, start?, end?, limit?, columns? })` | rows in key order, `limit` 100 by default; refused where `hasScan` is false |
-| `ping()`                                                   | the health check                                                            |
-| `native`, `mapError(e, op?)`                               | the library's client, and its errors mapped to the classes below            |
-| `widecolumns.get(name?)`, `widecolumns.get(Class, name?)`  | the connection of a name, typed by its class                                |
+| Member                                                     | What it does                                                                                       |
+| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `createTable(table, families)`, `dropTable(table)`         | creates a table when it is missing, drops one when it exists                                       |
+| `put(table, key, cells)`                                   | writes cells (`{ family: { qualifier: value } }`), atomic per row                                  |
+| `find(table, key, { columns?, as? })`                      | the row, or `undefined`; values as text, or bytes with `as: 'bytes'`                               |
+| `delete(table, key, columns?)`                             | the row, or its families (`profile`) and columns (`profile:name`)                                  |
+| `scan(table, { prefix?, start?, end?, limit?, columns? })` | rows in key order, `limit` 100 by default, at most `maxScanRows`; refused where `hasScan` is false |
+| `ping()`                                                   | the health check                                                                                   |
+| `native`, `mapError(e, op?)`                               | the library's client, and its errors mapped to the classes below                                   |
+| `widecolumns.get(name?)`, `widecolumns.get(Class, name?)`  | the connection of a name, typed by its class                                                       |
 
 Errors: `WidecolumnUnavailableError` (503: the server cannot be reached, the connection broke),
 `WidecolumnTimeoutError` (504: one operation timed out or was given up), `WidecolumnQuotaError`
@@ -182,7 +186,7 @@ The codes of the `DeveloperError`s the package throws: a mistake in the code or 
 | `leyyo.widecolumn.invalid-column`    | A column is a family (`profile`) or a family and a qualifier (`profile:name`)    |
 | `leyyo.widecolumn.invalid-family`    | A wide-column table needs at least one column family                             |
 | `leyyo.widecolumn.invalid-key`       | A row key is not empty                                                           |
-| `leyyo.widecolumn.invalid-limit`     | The limit of a scan is a positive integer                                        |
+| `leyyo.widecolumn.invalid-limit`     | The limit of a scan is a positive integer (one above `maxScanRows` is lowered)   |
 | `leyyo.widecolumn.invalid-name`      | A wide-column connection name is kebab-case                                      |
 | `leyyo.widecolumn.invalid-qualifier` | A qualifier is not empty                                                         |
 | `leyyo.widecolumn.invalid-range`     | A scan takes a prefix or a range of keys, not both                               |

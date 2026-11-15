@@ -49,6 +49,9 @@ const log = logger.named('leyyo.widecolumn.cassandra');
  */
 const READ_PAGE_ROWS = 5000;
 
+/** The most rows `execute` reads when the options give no `executeMaxRows`. */
+export const WIDECOLUMN_CASSANDRA_EXECUTE_MAX_ROWS = 100_000;
+
 /** The keys of the client's options that the options of the connection set. */
 const OWN_KEYS = ['contactPoints', 'localDataCenter', 'keyspace', 'credentials'] as const;
 
@@ -115,10 +118,14 @@ export class WidecolumnCassandra extends WidecolumnBase<Client, WidecolumnCassan
     this._library = library ?? {};
   }
 
-  /** The options of every statement: prepared, with the timeout of the options. */
+  /**
+   * The options of every statement: prepared, with the timeout of the options as the driver's
+   * `readTimeout`. A missing one keeps the driver's own (12 s), which already bounds every request;
+   * `0` turns it off.
+   */
   private get _query(): QueryOptions {
     if (this._queryOptions === undefined) {
-      const timeoutMs = this.timeoutMs;
+      const timeoutMs = this.resolved().timeoutMs;
       this._queryOptions = {
         prepare: true,
         ...(timeoutMs === undefined ? {} : { readTimeout: timeoutMs }),
@@ -129,7 +136,10 @@ export class WidecolumnCassandra extends WidecolumnBase<Client, WidecolumnCassan
 
   /**
    * Runs one CQL statement, prepared, with its parameters: `?` with an array, `:name` with an
-   * object. For the tables of the application, which the row methods do not reach.
+   * object. For the tables of the application, which the row methods do not reach. Every page of
+   * the result is read (5000 rows a page), up to `executeMaxRows` (100 000 by default); a result
+   * above it fails instead of coming back cut off.
+   * @throws {WidecolumnQueryError} when the result has more rows than `executeMaxRows`.
    * @throws {WidecolumnUnavailableError} when the connection is not open, and the other error
    * classes, mapped from the library's error.
    */
@@ -141,12 +151,31 @@ export class WidecolumnCassandra extends WidecolumnBase<Client, WidecolumnCassan
     // result tells the connection its state.
     return this.measure('execute', async () => {
       const native = this.getOpenNative('execute');
+      const given = this.resolved().executeMaxRows ?? WIDECOLUMN_CASSANDRA_EXECUTE_MAX_ROWS;
+      const max = given > 0 ? given : Infinity;
+      const rows: R[] = [];
+      let pageState: string | undefined;
       try {
-        const result = await native.execute(cql, params as unknown[] | undefined, this._query);
-        return { rows: ((result.rows as unknown[] | undefined) ?? []) as R[] };
+        do {
+          const result = await native.execute(cql, params as unknown[] | undefined, {
+            ...this._query,
+            fetchSize: READ_PAGE_ROWS,
+            ...(pageState === undefined ? {} : { pageState }),
+          });
+          for (const row of (result.rows as unknown[] | undefined) ?? []) {
+            rows.push(row as R);
+          }
+          if (rows.length > max) {
+            throw new WidecolumnQueryError({ database: this.name, op: 'execute', max });
+          }
+          // Typed as a string, but `null` after the last page.
+          const next: unknown = result.pageState;
+          pageState = typeof next === 'string' && next !== '' ? next : undefined;
+        } while (pageState !== undefined);
       } catch (e) {
         throw this.mapError(e, 'execute');
       }
+      return { rows };
     });
   }
 

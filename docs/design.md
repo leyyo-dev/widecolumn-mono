@@ -90,10 +90,25 @@ WidecolumnAzure.create('carts').configure({ connectionString }).attach();
 ```ts
 interface WidecolumnOptions {
   timeoutMs?: number; // per operation: Cassandra readTimeout, Bigtable gax timeout, HTTP timeout, Azure abort signal
+  maxScanRows?: number; // the highest `limit` of a scan
 }
 ```
 
-Every driver's options extend it, and every config has `WIDECOLUMN_{DRIVER}_TIMEOUT_MS`.
+Every driver's options extend it, and every config has `WIDECOLUMN_{DRIVER}_TIMEOUT_MS` (and
+`_MAX_SCAN_ROWS` where the driver scans). The defaults are `WIDECOLUMN_LIMIT_DEFAULTS` (`dsr.10.3`):
+ceilings that only stop waiting or reading without end, `0` turns each off.
+
+- `timeoutMs`: 5 minutes for Bigtable and Azure. Cassandra keeps the driver's own `readTimeout`
+  (12 s) and HBase the limit of the http-client provider when it is missing, since both already
+  bound every request; `0` turns Cassandra's off, while HBase's provider always keeps one.
+- `maxScanRows`: 100 000; a scan with a larger `limit` is lowered to it (`g:pag.2.7`: a value
+  out of range is corrected, never refused) and a warning is logged once per connection; a larger
+  range is read in parts (`start` after the last key).
+- Cassandra's `execute` reads every page of its result, up to `executeMaxRows` (100 000); a larger
+  result fails with `WidecolumnQueryError` instead of coming back cut off.
+
+`WidecolumnHost` closes every connection at shutdown; one that fails to close is logged as a
+warning with its name, and the others still close.
 
 ## 6. DI and the pool
 
@@ -131,7 +146,7 @@ await db.scan('users', { start: 'user-1', end: 'user-5' }); // start inclusive, 
   the database writes a row so (all four do, Azure up to 100 cells and 4 MiB of payload).
 - Reads give the latest value of a cell; families keep one version.
 - `scan` reads rows in the order of the UTF-8 bytes of their keys, at most `limit` (100 by
-  default); rows without cells of the columns asked for are left out.
+  default, at most `maxScanRows`); rows without cells of the columns asked for are left out.
 - The base checks the arguments (`DeveloperError`s with `leyyo.widecolumn.*` keys), encodes and
   decodes the values, and filters the cells again after the driver.
 

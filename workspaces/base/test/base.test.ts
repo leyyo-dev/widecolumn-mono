@@ -1,9 +1,16 @@
-import { afterEach, describe, test } from 'vitest';
+import { afterEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { DeveloperError, GatewayTimeoutError, Injectable, TooManyRequestsError } from '@leyyo/core';
+import {
+  DeveloperError,
+  GatewayTimeoutError,
+  Injectable,
+  logger,
+  TooManyRequestsError,
+} from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   InjectWidecolumn,
+  WIDECOLUMN_LIMIT_DEFAULTS,
   WidecolumnDatabaseError,
   WidecolumnHost,
   WidecolumnQueryError,
@@ -381,5 +388,76 @@ describe('[3.9] connect in flight', () => {
     assert.equal(db.clients.length, 1);
     assert.equal(db.clients[0]?.isClosed, true);
     assert.equal(db.isConnected, false);
+  });
+});
+
+describe('[3.10] default limits', () => {
+  test('[3.10.1] an operation has a 5-minute limit by default; the options change it, 0 turns it off', async () => {
+    const plain = await opened('plain');
+    assert.equal(plain.limitMs, WIDECOLUMN_LIMIT_DEFAULTS.timeoutMs);
+    assert.equal(WIDECOLUMN_LIMIT_DEFAULTS.timeoutMs, 300_000);
+    const short = FakeDatabase.create('short').configure({ timeoutMs: 2000 }).attach();
+    await short.connect();
+    assert.equal(short.limitMs, 2000);
+    const off = FakeDatabase.create('off').configure({ timeoutMs: 0 }).attach();
+    await off.connect();
+    assert.equal(off.limitMs, undefined);
+  });
+
+  test('[3.10.2] a scan limit above maxScanRows is lowered to it; the options change it, 0 turns it off', async () => {
+    assert.equal(WIDECOLUMN_LIMIT_DEFAULTS.maxScanRows, 100_000);
+    const db = await opened();
+    await db.scan('t', { limit: WIDECOLUMN_LIMIT_DEFAULTS.maxScanRows + 1 });
+    testMatch.like(db.native.calls.at(-1), {
+      op: 'scanRows',
+      range: { limit: WIDECOLUMN_LIMIT_DEFAULTS.maxScanRows },
+    });
+    const small = FakeDatabase.create('small').configure({ maxScanRows: 10 }).attach();
+    await small.connect();
+    const warn = vi.fn();
+    vi.spyOn(logger, 'named').mockReturnValue({ warn } as unknown as ReturnType<
+      typeof logger.named
+    >);
+    try {
+      await small.scan('t', { limit: 11 });
+      await small.scan('t', { limit: 12 });
+    } finally {
+      vi.restoreAllMocks();
+    }
+    testMatch.like(small.native.calls.at(-1), { op: 'scanRows', range: { limit: 10 } });
+    testMatch.same(warn.mock.calls, [
+      [
+        'A scan limit above maxScanRows was lowered to it',
+        { database: 'small', limit: 11, max: 10 },
+      ],
+    ]);
+    const off = FakeDatabase.create('off').configure({ maxScanRows: 0 }).attach();
+    await off.connect();
+    await off.scan('t', { limit: 1_000_000 });
+    testMatch.like(off.native.calls.at(-1), { op: 'scanRows', range: { limit: 1_000_000 } });
+  });
+});
+
+describe('[3.11] host close', () => {
+  test('[3.11.1] a connection that fails to close is logged as a warning; the others still close', async () => {
+    const one = FakeDatabase.create('one').configure({}).attach();
+    const two = FakeDatabase.create('two').configure({}).attach();
+    const host = new WidecolumnHost();
+    await host.connect();
+    const broken = new WidecolumnDatabaseError({ database: 'one', op: 'close' });
+    vi.spyOn(one, 'close').mockRejectedValue(broken);
+    const warn = vi.fn();
+    vi.spyOn(logger, 'named').mockReturnValue({ warn } as unknown as ReturnType<
+      typeof logger.named
+    >);
+    try {
+      await host.close();
+    } finally {
+      vi.restoreAllMocks();
+    }
+    assert.equal(two.isConnected, false);
+    testMatch.same(warn.mock.calls, [
+      ['A wide-column connection failed to close', broken, { database: 'one' }],
+    ]);
   });
 });

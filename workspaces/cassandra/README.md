@@ -66,9 +66,11 @@ spread by a hash of their key, so `scan` is refused (`hasScan` is `false`), and 
 checked. The application's own tables are
 reached with `execute(cql, params?)`, prepared, with `?` and an array or `:name` and an object;
 it is measured (`op` `execute`) and tells an optional connection its state like the row methods;
-it gives the rows of the first page only (the driver's `fetchSize`, 5000), so a larger result is
-read through `native` with paging.
-The keyspace is required and must exist. `timeoutMs` is the driver's `readTimeout`. `native` is
+it reads every page of the result (5000 rows a page) up to `executeMaxRows` (100 000 by
+default, `0` without a limit); a larger result fails with `WidecolumnQueryError` instead of coming
+back cut off, so read it through `native` with paging or narrow the statement.
+The keyspace is required and must exist. `timeoutMs` is the driver's `readTimeout` (its own 12 s
+when missing, none with `0`). `native` is
 the cassandra-driver `Client`.
 
 <!-- lists:start -->
@@ -83,6 +85,7 @@ the cassandra-driver `Client`.
 | `WIDECOLUMN_CASSANDRA_USER`              | text \| undefined    | (optional) |        |         |
 | `WIDECOLUMN_CASSANDRA_PASSWORD`          | text \| undefined    | (optional) | secret |         |
 | `WIDECOLUMN_CASSANDRA_TIMEOUT_MS`        | integer \| undefined | (optional) |        |         |
+| `WIDECOLUMN_CASSANDRA_EXECUTE_MAX_ROWS`  | integer \| undefined | (optional) |        |         |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
 

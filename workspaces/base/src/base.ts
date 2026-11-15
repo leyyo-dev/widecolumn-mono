@@ -8,12 +8,12 @@ import {
   type SourceSettings,
   sourceHookTool,
 } from '@leyyo/core';
-import { WidecolumnAuthenticationError } from './widecolumn-authentication.error.ts';
-import { WidecolumnDatabaseError } from './widecolumn-database.error.ts';
-import { WidecolumnQueryError } from './widecolumn-query.error.ts';
-import { WidecolumnQuotaError } from './widecolumn-quota.error.ts';
-import { WidecolumnTimeoutError } from './widecolumn-timeout.error.ts';
-import { WidecolumnUnavailableError } from './widecolumn-unavailable.error.ts';
+import { WidecolumnAuthenticationError } from './errors/widecolumn-authentication.error.ts';
+import { WidecolumnDatabaseError } from './errors/widecolumn-database.error.ts';
+import { WidecolumnQueryError } from './errors/widecolumn-query.error.ts';
+import { WidecolumnQuotaError } from './errors/widecolumn-quota.error.ts';
+import { WidecolumnTimeoutError } from './errors/widecolumn-timeout.error.ts';
+import { WidecolumnUnavailableError } from './errors/widecolumn-unavailable.error.ts';
 import { widecolumnHooks, type WidecolumnHook } from './hooks.ts';
 import { widecolumnMetrics, type WidecolumnOperation } from './metrics.ts';
 
@@ -97,10 +97,33 @@ export type WidecolumnRawCells = ReadonlyMap<string, ReadonlyMap<string, Uint8Ar
 /** The name of a wide-column connection created without one. */
 export const WIDECOLUMN_DEFAULT_NAME = 'main';
 
+/**
+ * The default limits of a wide-column connection. They are ceilings that only stop a caller from
+ * waiting forever or reading without end; they are far above what normal work takes. Each one is
+ * a field of the driver's options and config (`timeoutMs`, `maxScanRows`), and `0` turns it off.
+ */
+export const WIDECOLUMN_LIMIT_DEFAULTS: Readonly<{
+  /** How long one operation may take (`timeoutMs`): 5 minutes. */
+  timeoutMs: number;
+  /** The most rows one scan reads (`maxScanRows`): 100 000; a larger `limit` is lowered to it. */
+  maxScanRows: number;
+}> = {
+  timeoutMs: 300_000,
+  maxScanRows: 100_000,
+};
+
 /** The options every driver shares; a driver's options extend them. */
 export interface WidecolumnOptions {
-  /** How long one operation may take; the driver stops waiting after that. No limit when missing. */
+  /**
+   * How long one operation may take; the driver stops waiting after that.
+   * `WIDECOLUMN_LIMIT_DEFAULTS.timeoutMs` (5 minutes) when missing, no limit with `0`.
+   */
   readonly timeoutMs?: number | undefined;
+  /**
+   * The most rows one scan reads; a larger `limit` is lowered to it, with a warning logged once per
+   * connection. `WIDECOLUMN_LIMIT_DEFAULTS.maxScanRows` (100 000) when missing, no limit with `0`.
+   */
+  readonly maxScanRows?: number | undefined;
 }
 
 /**
@@ -263,9 +286,22 @@ export abstract class WidecolumnBase<
     }
   }
 
-  /** How long one operation may take, from the options; no limit when missing. */
+  /**
+   * How long one operation may take, from the options: `WIDECOLUMN_LIMIT_DEFAULTS.timeoutMs`
+   * when missing, `undefined` (no limit) when `0`.
+   */
   protected get timeoutMs(): number | undefined {
-    return this.resolved().timeoutMs;
+    const given = this.resolved().timeoutMs ?? WIDECOLUMN_LIMIT_DEFAULTS.timeoutMs;
+    return given > 0 ? given : undefined;
+  }
+
+  /** Whether the lowering of a scan limit to `maxScanRows` was logged; it is logged once. */
+  private _scanCapWarned = false;
+
+  /** The highest `limit` of a scan, from the options; `undefined` (no limit) when `0`. */
+  private get _maxScanRows(): number | undefined {
+    const given = this.resolved().maxScanRows ?? WIDECOLUMN_LIMIT_DEFAULTS.maxScanRows;
+    return given > 0 ? given : undefined;
   }
 
   /**
@@ -572,7 +608,7 @@ export abstract class WidecolumnBase<
    * of the columns asked for is left out.
    * @throws {DeveloperError} `leyyo.widecolumn.no-scan` when the database has no key order,
    * `leyyo.widecolumn.invalid-table`, `leyyo.widecolumn.invalid-range`,
-   * `leyyo.widecolumn.invalid-limit`, `leyyo.widecolumn.invalid-column`.
+   * `leyyo.widecolumn.invalid-limit` (a limit above `maxScanRows` is lowered to it), `leyyo.widecolumn.invalid-column`.
    * @throws {WidecolumnUnavailableError} when the connection is not open, and the other error
    * classes, mapped from the library's error.
    */
@@ -850,11 +886,21 @@ export abstract class WidecolumnBase<
         },
       );
     }
+    const max = this._maxScanRows;
+    const capped = max !== undefined && limit > max ? max : limit;
+    if (capped !== limit && !this._scanCapWarned) {
+      this._scanCapWarned = true;
+      logger.named(this).warn('A scan limit above maxScanRows was lowered to it', {
+        database: this.name,
+        limit,
+        max,
+      });
+    }
     return {
       ...(prefix === undefined || prefix === '' ? {} : { prefix }),
       ...(start === undefined ? {} : { start }),
       ...(end === undefined ? {} : { end }),
-      limit,
+      limit: capped,
       columns: this._columnsOf(options.columns),
     };
   }

@@ -49,6 +49,11 @@ export class WidecolumnHbaseConfig implements WidecolumnHbaseConf {
   @Field('text | undefined') @Sealed() user: string | undefined;
   /** `WIDECOLUMN_HBASE_PASSWORD`: the password of Basic auth. */
   @Field('text | undefined') @Secret() @Sealed() password: string | undefined;
-  /** `WIDECOLUMN_HBASE_TIMEOUT_MS`: how long one request may take; the provider's when missing. */
+  /** `WIDECOLUMN_HBASE_TIMEOUT_MS`: how long one request may take; the limit of the http-client provider when missing or `0`. */
   @Field('integer | undefined') timeoutMs: number | undefined;
+  /**
+   * `WIDECOLUMN_HBASE_MAX_SCAN_ROWS`: the most rows one scan reads (a larger `limit` is lowered
+   * to it); 100 000 when missing, no limit with `0`.
+   */
+  @Field('integer | undefined') maxScanRows: number | undefined;
 }

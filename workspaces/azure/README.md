@@ -50,7 +50,7 @@ its `value` property (64 KiB at most). Rows sort by `PartitionKey`, so `scan` wo
 to 100 cells and 4 MiB of payload (values in base64) is one transaction of the partition, a larger
 one several. `/ \ # ?`, the control
 characters and `%` are escaped in keys as `%XX`, so a range over them may sort differently. Tables
-have no families; they are not checked. `timeoutMs` is an abort signal on every call. `native` is
+have no families; they are not checked. `timeoutMs` is an abort signal on every call (5 minutes when missing, none with `0`). `native` is
 the `TableServiceClient`. For Azurite, pass `.native({ allowInsecureConnection: true })`; `.native(...)` takes the client
 options of `@azure/data-tables`. A credential object only code gives; the config has a connection
 string or a URL with a SAS.
@@ -64,6 +64,7 @@ string or a URL with a SAS.
 | `WIDECOLUMN_AZURE_CONNECTION_STRING` | text \| undefined    | (optional) | secret |         |
 | `WIDECOLUMN_AZURE_URL`               | text \| undefined    | (optional) | secret |         |
 | `WIDECOLUMN_AZURE_TIMEOUT_MS`        | integer \| undefined | (optional) |        |         |
+| `WIDECOLUMN_AZURE_MAX_SCAN_ROWS`     | integer \| undefined | (optional) |        |         |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
 

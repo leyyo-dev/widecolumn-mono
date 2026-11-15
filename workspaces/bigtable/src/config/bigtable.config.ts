@@ -36,6 +36,11 @@ export class WidecolumnBigtableConfig implements WidecolumnBigtableOptions {
   /** `WIDECOLUMN_BIGTABLE_API_ENDPOINT`, else `BIGTABLE_EMULATOR_HOST`: another endpoint. */
   @Field('text | undefined') @Alias('BIGTABLE_EMULATOR_HOST') @Sealed() apiEndpoint:
     string | undefined;
-  /** `WIDECOLUMN_BIGTABLE_TIMEOUT_MS`: how long one operation may take; no limit when missing. */
+  /** `WIDECOLUMN_BIGTABLE_TIMEOUT_MS`: how long one operation may take; 5 minutes when missing, no limit with `0`. */
   @Field('integer | undefined') timeoutMs: number | undefined;
+  /**
+   * `WIDECOLUMN_BIGTABLE_MAX_SCAN_ROWS`: the most rows one scan reads (a larger `limit` is lowered
+   * to it); 100 000 when missing, no limit with `0`.
+   */
+  @Field('integer | undefined') maxScanRows: number | undefined;
 }

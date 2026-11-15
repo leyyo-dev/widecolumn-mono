@@ -94,6 +94,11 @@ export class FakeDatabase extends WidecolumnBase<FakeClient> {
     this.hasScan = library?.hasScan ?? true;
   }
 
+  /** The time limit of one operation, as a driver reads it (`timeoutMs` of the base). */
+  get limitMs(): number | undefined {
+    return this.timeoutMs;
+  }
+
   /** The options, as the driver reads them when it opens. */
   get options(): WidecolumnOptions {
     return this.resolved();

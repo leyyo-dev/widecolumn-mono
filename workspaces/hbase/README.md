@@ -54,19 +54,20 @@ The REST server is a third party: no correlation id, credentials only from `toke
 `tokenProvider`, `basicAuth` and `headers` only code gives; the config
 (`WIDECOLUMN_HBASE_*`, `WidecolumnHbaseConf`) has the rest. `createTable` sets one version per family; a `put` is one atomic
 mutation of the row. Keys, families and qualifiers go into the path encoded, keys and values into
-the JSON in Base64. `timeoutMs` is the timeout of every request. `native` is the `HttpClient`.
+the JSON in Base64. `timeoutMs` is the timeout of every request (the http-client provider's when missing or `0`). `native` is the `HttpClient`.
 
 <!-- lists:start -->
 
 ## Environment variables
 
-| Key                           | Type                 | Default    | Secret | Aliases |
-| ----------------------------- | -------------------- | ---------- | ------ | ------- |
-| `WIDECOLUMN_HBASE_URL`        | text                 | (required) |        |         |
-| `WIDECOLUMN_HBASE_NAMESPACE`  | text \| undefined    | (optional) |        |         |
-| `WIDECOLUMN_HBASE_USER`       | text \| undefined    | (optional) |        |         |
-| `WIDECOLUMN_HBASE_PASSWORD`   | text \| undefined    | (optional) | secret |         |
-| `WIDECOLUMN_HBASE_TIMEOUT_MS` | integer \| undefined | (optional) |        |         |
+| Key                              | Type                 | Default    | Secret | Aliases |
+| -------------------------------- | -------------------- | ---------- | ------ | ------- |
+| `WIDECOLUMN_HBASE_URL`           | text                 | (required) |        |         |
+| `WIDECOLUMN_HBASE_NAMESPACE`     | text \| undefined    | (optional) |        |         |
+| `WIDECOLUMN_HBASE_USER`          | text \| undefined    | (optional) |        |         |
+| `WIDECOLUMN_HBASE_PASSWORD`      | text \| undefined    | (optional) | secret |         |
+| `WIDECOLUMN_HBASE_TIMEOUT_MS`    | integer \| undefined | (optional) |        |         |
+| `WIDECOLUMN_HBASE_MAX_SCAN_ROWS` | integer \| undefined | (optional) |        |         |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
 

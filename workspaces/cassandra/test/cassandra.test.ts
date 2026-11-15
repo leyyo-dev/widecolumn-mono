@@ -347,3 +347,82 @@ describe('[3.5] sealed fields', () => {
     testMatch.same(sealed, ['contactPoints', 'keyspace', 'localDataCenter', 'password', 'user']);
   });
 });
+
+describe('[3.6] execute pages', () => {
+  afterEach(() => {
+    widecolumns.$testReset();
+    vi.restoreAllMocks();
+  });
+
+  /** A native client whose `execute` answers `total` rows in pages of `fetchSize`. */
+  const pagedNative = (total: number, asked: (string | undefined)[]): unknown => ({
+    execute: (
+      _cql: string,
+      _params: unknown,
+      options: { fetchSize?: number; pageState?: string },
+    ) => {
+      asked.push(options.pageState);
+      const size = options.fetchSize ?? 5000;
+      const from = options.pageState === undefined ? 0 : Number(options.pageState);
+      const to = Math.min(total, from + size);
+      return Promise.resolve({
+        rows: Array.from({ length: to - from }, (_, index) => ({ id: from + index })),
+        pageState: to < total ? String(to) : null,
+      });
+    },
+  });
+
+  const mockLifecycle = (native: unknown): void => {
+    const proto = WidecolumnCassandra.prototype as unknown as {
+      open(): Promise<unknown>;
+      shut(native: unknown): Promise<void>;
+    };
+    vi.spyOn(proto, 'open').mockResolvedValue(native);
+    vi.spyOn(proto, 'shut').mockResolvedValue(undefined);
+  };
+
+  test('[3.6.1] execute reads every page of a result, not only the first', async () => {
+    const asked: (string | undefined)[] = [];
+    mockLifecycle(pagedNative(12_001, asked));
+    const db = WidecolumnCassandra.create('pages')
+      .configure({ contactPoints: ['cassandra'], localDataCenter: 'dc1', keyspace: 'app' })
+      .attach();
+    await db.connect();
+    const result = await db.execute<{ id: number }>('SELECT id FROM orders');
+    assert.equal(result.rows.length, 12_001);
+    assert.equal(result.rows[12_000]?.id, 12_000);
+    testMatch.same(asked, [undefined, '5000', '10000']);
+    await db.close();
+  });
+
+  test('[3.6.2] a result above executeMaxRows fails instead of coming back cut off; 0 turns it off', async () => {
+    const asked: (string | undefined)[] = [];
+    mockLifecycle(pagedNative(12_001, asked));
+    const capped = WidecolumnCassandra.create('capped')
+      .configure({
+        contactPoints: ['cassandra'],
+        localDataCenter: 'dc1',
+        keyspace: 'app',
+        executeMaxRows: 6000,
+      })
+      .attach();
+    await capped.connect();
+    const error = await testTool.rejectionOf(capped.execute('SELECT id FROM orders'));
+    assert.ok(error instanceof WidecolumnQueryError);
+    testMatch.like(error.params, { database: 'capped', op: 'execute', max: 6000 });
+    // It stops at the page that went over the limit.
+    testMatch.same(asked, [undefined, '5000']);
+    await capped.close();
+    const open = WidecolumnCassandra.create('open')
+      .configure({
+        contactPoints: ['cassandra'],
+        localDataCenter: 'dc1',
+        keyspace: 'app',
+        executeMaxRows: 0,
+      })
+      .attach();
+    await open.connect();
+    assert.equal((await open.execute('SELECT id FROM orders')).rows.length, 12_001);
+    await open.close();
+  });
+});

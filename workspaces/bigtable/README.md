@@ -57,7 +57,7 @@ The options are the project, the `instanceId`, the app profile and the endpoint 
 client options go to `.native(...)`; without them the client takes Application Default
 Credentials.
 `createTable` sets one version per family, reads take the latest cell, a `put` is one atomic
-mutation of the row. `timeoutMs` is the gax `timeout` of every call. `native` is the `Instance`.
+mutation of the row. `timeoutMs` is the gax `timeout` of every call (5 minutes when missing, none with `0`). `native` is the `Instance`.
 
 <!-- lists:start -->
 
@@ -70,6 +70,7 @@ mutation of the row. `timeoutMs` is the gax `timeout` of every call. `native` is
 | `WIDECOLUMN_BIGTABLE_APP_PROFILE_ID` | text \| undefined    | (optional) |        |                          |
 | `WIDECOLUMN_BIGTABLE_API_ENDPOINT`   | text \| undefined    | (optional) |        | `BIGTABLE_EMULATOR_HOST` |
 | `WIDECOLUMN_BIGTABLE_TIMEOUT_MS`     | integer \| undefined | (optional) |        |                          |
+| `WIDECOLUMN_BIGTABLE_MAX_SCAN_ROWS`  | integer \| undefined | (optional) |        |                          |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
 

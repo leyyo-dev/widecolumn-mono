@@ -39,6 +39,11 @@ export class WidecolumnAzureConfig implements WidecolumnAzureConf {
   @Field('text | undefined') @Secret() @Sealed() connectionString: string | undefined;
   /** `WIDECOLUMN_AZURE_URL`: the table endpoint, instead of a connection string. */
   @Field('text | undefined') @Secret() @Sealed() url: string | undefined;
-  /** `WIDECOLUMN_AZURE_TIMEOUT_MS`: how long one operation may take; no limit when missing. */
+  /** `WIDECOLUMN_AZURE_TIMEOUT_MS`: how long one operation may take; 5 minutes when missing, no limit with `0`. */
   @Field('integer | undefined') timeoutMs: number | undefined;
+  /**
+   * `WIDECOLUMN_AZURE_MAX_SCAN_ROWS`: the most rows one scan reads (a larger `limit` is lowered
+   * to it); 100 000 when missing, no limit with `0`.
+   */
+  @Field('integer | undefined') maxScanRows: number | undefined;
 }

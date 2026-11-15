@@ -111,7 +111,10 @@ export class WidecolumnHbase extends WidecolumnBase<
     const { url, tokenProvider, headers, user, password, basicAuth: given } = this.resolved();
     const basicAuth =
       given ?? (user === undefined ? undefined : { user, password: password ?? '' });
-    const timeoutMs = this.timeoutMs;
+    // The provider of `@leyyo/http` always has a limit of its own, so a missing or `0` timeoutMs
+    // leaves it to the provider; never the base's default.
+    const ownMs = this.resolved().timeoutMs;
+    const timeoutMs = ownMs !== undefined && ownMs > 0 ? ownMs : undefined;
     const client = new HttpClient({
       baseUrl: url,
       // A third party: no correlation id, no baggage, credentials only when they are given.
