@@ -5,20 +5,19 @@ import {
   type Connection,
   OnBootstrap,
   OnShutdown,
-  packageGuard,
+  healthChecks,
 } from '@leyyo/core';
 import { WidecolumnUnavailableError } from './errors/widecolumn-unavailable.error.ts';
-import { widecolumnMetrics } from './metrics.ts';
-import { healthChecks, widecolumns, type WidecolumnPoolImpl } from './pool.ts';
+import { widecolumns, type WidecolumnPoolImpl } from './pool.ts';
 
 // The pool with the methods the package uses itself.
 const databasePool = widecolumns as WidecolumnPoolImpl;
 
 /**
  * Puts the wide-column connections into the lifecycle: they open at bootstrap and close at shutdown.
- * When the application has imported `@leyyo/app-infra`, every connection gets a non-critical
- * health check, `widecolumn-<name>`, and `widecolumnMetrics` measures the operations. Joins the application when the package is imported; never
- * call it yourself.
+ * Every connection gets a non-critical health check, `widecolumn-<name>`, through `healthChecks` of
+ * `@leyyo/core`; it runs once the application plugs a health package into the core. Joins the
+ * application when the package is imported; never call it yourself.
  */
 @Injectable()
 export class WidecolumnHost {
@@ -40,7 +39,7 @@ export class WidecolumnHost {
         }),
       ),
     );
-    await this._attachInfra();
+    this._registerChecks();
   }
 
   /**
@@ -61,27 +60,17 @@ export class WidecolumnHost {
     });
   }
 
-  /**
-   * A check per connection and the metrics of `widecolumnMetrics`, when the application has
-   * imported `@leyyo/app-infra`; it is never loaded from here, so an application without it gets
-   * no infra endpoints.
-   */
-  private async _attachInfra(): Promise<void> {
-    if (!packageGuard.has('@leyyo/app-infra')) {
-      return;
-    }
-    const infra = await import('@leyyo/app-infra');
-    widecolumnMetrics.attach(infra.metrics);
+  /** A non-critical check per connection, `widecolumn-<name>`, registered once per process. */
+  private _registerChecks(): void {
     for (const connection of databasePool.list()) {
       const name = `widecolumn-${connection.name}`;
       if (!healthChecks.has(name)) {
-        infra.health.register({
+        healthChecks.register({
           name,
           critical: false,
           ...this._connectionOf(connection.name),
           check: () => connection.ping(),
         });
-        healthChecks.add(name);
       }
     }
   }

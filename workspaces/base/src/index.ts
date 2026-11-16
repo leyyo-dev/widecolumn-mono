@@ -28,7 +28,6 @@ export type { WidecolumnErrorClass } from './base.ts';
 export { WidecolumnHost } from './host.ts';
 export {
   widecolumnMetrics,
-  type MetricFactory,
   type WidecolumnOperationResult,
   type WidecolumnMetrics,
   type WidecolumnOperation,

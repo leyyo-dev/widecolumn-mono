@@ -1,9 +1,7 @@
 import { afterEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { config, connections } from '@leyyo/core';
+import { config, connections, testResets } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
-import '@leyyo/app-infra';
-import { health } from '@leyyo/app-infra';
 import {
   WidecolumnAuthenticationError,
   WidecolumnHost,
@@ -13,22 +11,24 @@ import {
   widecolumns,
 } from '@leyyo/widecolumn';
 import { FakeDatabase, fakeLibraryError, type FakeLibraryError } from './fake.ts';
+import { recordedCheck } from './recorded.ts';
 
-afterEach(() => {
+afterEach(async () => {
   vi.useRealTimers();
   connections.$testReset();
   widecolumns.$testReset();
-  health.$testReset();
   config.$testReset();
+  await testResets.$testRun();
 });
 
 describe('[5.1] health checks', () => {
-  test('[5.1.1] every connection gets a non-critical check once @leyyo/app-infra is loaded', async () => {
+  test('[5.1.1] every connection gets a non-critical check in the health checks of the core', async () => {
+    const infra = testTool.infra();
     config.load({ sources: [testTool.source()] });
     const main = FakeDatabase.create('main').configure({}).attach();
     const host = new WidecolumnHost();
     await host.connect();
-    testMatch.like((await health.check()).components['widecolumn-main'], {
+    testMatch.like(await recordedCheck(infra, 'widecolumn-main'), {
       status: 'UP',
       critical: false,
     });

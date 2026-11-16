@@ -123,10 +123,12 @@ class ProfileService {
 ```
 
 `WidecolumnHost` opens every connection at bootstrap (one that fails stops the start) and closes
-them at shutdown. With `@leyyo/app-infra` loaded, every connection gets a non-critical health
-check, `widecolumn-<name>`, which runs `ping()`, and `widecolumnMetrics` measures the operations
+them at shutdown. Every connection gets a non-critical health check in `healthChecks` of
+`@leyyo/core`, `widecolumn-<name>`, which runs `ping()`, and `widecolumnMetrics` measures the
+operations through `metricFactory` of `@leyyo/core`
 (`widecolumn_operations_total{connection, op, result}`,
-`widecolumn_operation_duration_seconds{connection, op}`).
+`widecolumn_operation_duration_seconds{connection, op}`); `@leyyo/app-infra` plugs into both when
+the application imports it.
 
 ## 7. The row model
 
@@ -236,7 +238,8 @@ Taken on 2026-11-07:
 10. **Names.** The Azure driver is `@leyyo/widecolumn-azure`, its class `WidecolumnAzure` (the
     cloud's name, `prv.2.9`; `dsr.2.2` since 2026-11-08); Bigtable keeps its product name, `@leyyo/widecolumn-bigtable`,
     as in `workspaces.md`.
-11. **Metrics** (2026-11-07, through `@leyyo/app-infra`). `widecolumn_operations_total{connection,
+11. **Metrics** (2026-11-07; through `metricFactory` of `@leyyo/core` since 2026-11-16, no longer
+    through `@leyyo/app-infra`). `widecolumn_operations_total{connection,
 op, result}` and `widecolumn_operation_duration_seconds{connection, op}`, measured in the base
     around `connect`, `create-table`, `drop-table`, `find`, `put`, `delete`, `scan` and `ping`, so
     every driver has them; `ping` is its own `op`, as in columnar-mono. `result` is `ok`,

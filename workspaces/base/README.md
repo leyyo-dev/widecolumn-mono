@@ -128,9 +128,9 @@ the same way; the other classes fail that call only. Its health check shows
 
 ## Health and metrics
 
-When the application has imported `@leyyo/app-infra`, `WidecolumnHost` gives every connection a
-non-critical health check, `widecolumn-<name>` (`ping()`), and `widecolumnMetrics` measures the
-operations on the metrics endpoint:
+`WidecolumnHost` registers a non-critical health check per connection, `widecolumn-<name>`
+(`ping()`), in `healthChecks` of `@leyyo/core`, and `widecolumnMetrics` measures the operations
+through `metricFactory` of `@leyyo/core`, creating its metrics at their first use:
 
 | Metric                                  | Labels                       |
 | --------------------------------------- | ---------------------------- |
@@ -139,8 +139,11 @@ operations on the metrics endpoint:
 
 `op` is `connect`, `create-table`, `drop-table`, `find`, `put`, `delete`, `scan` or `ping` (the
 health check); `result` is `ok`, `not-found` (a `find` without a row) or `error`. They are measured
-in the base, so every driver has them. The labels never hold a table, a key or a value. Without
-`@leyyo/app-infra` nothing is measured.
+in the base, so every driver has them. The labels never hold a table, a key or a value.
+
+The package never depends on `@leyyo/app-infra`: when the application imports it, it plugs
+itself into these contracts, runs the checks and serves the metrics; without it nothing is checked
+or measured. A test plugs the recorder of `testTool.infra()` (`@leyyo/core/testing`) instead.
 
 ## Testing without a server
 

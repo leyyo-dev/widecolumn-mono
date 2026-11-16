@@ -49,12 +49,14 @@ standard TC39 decorators, `@leyyo/core` imported first.
   error classes of `@leyyo/widecolumn` in `errorClassOf`, by code where the library gives one.
 - A driver whose database keeps no key order (Cassandra) sets `hasScan` to `false`; the base
   refuses `scan`.
-- When the application has imported `@leyyo/app-infra`, `WidecolumnHost` registers a non-critical
-  health check per connection (`widecolumn-<name>`, running `ping()`); the package never loads it
-  itself. `@leyyo/app-infra` is an optional peer dependency of the base. The host also attaches
-  `widecolumnMetrics` (`widecolumn_operations_total{connection, op, result}`,
-  `widecolumn_operation_duration_seconds{connection, op}`), measured in the base for every driver;
-  labels never hold a table, a key or a value (`inf.4.3`).
+- `WidecolumnHost` registers a non-critical health check per connection (`widecolumn-<name>`,
+  running `ping()`) in `healthChecks` of `@leyyo/core`, and `widecolumnMetrics`
+  (`widecolumn_operations_total{connection, op, result}`,
+  `widecolumn_operation_duration_seconds{connection, op}`) creates its metrics through
+  `metricFactory` of `@leyyo/core` at their first use, measured in the base for every driver;
+  labels never hold a table, a key or a value (`inf.4.3`). The package never depends on
+  `@leyyo/app-infra` (`inf.8.1`); it plugs into those contracts when the application imports it.
+  Tests read them from the recorder of `testTool.infra()` (`infra: true` in the contract suite).
 - Hooks (`docs/hooks.md` of leyyo/common-mono): `widecolumns.hook(...)` attaches a `WidecolumnHook`
   (`SourceHook` of `@leyyo/core`) or a transport to `widecolumnHooks` (`src/hooks.ts`, not exported).
   `WidecolumnBase.connect()` calls `sourceHookTool.opened(...)` after a successful open and `close()`

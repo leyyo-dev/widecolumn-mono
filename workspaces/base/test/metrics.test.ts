@@ -1,15 +1,16 @@
 import { afterEach, describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { config } from '@leyyo/core';
+import { config, testResets } from '@leyyo/core';
 import { testTool } from '@leyyo/core/testing';
-import { MetricsService } from '@leyyo/app-infra';
 import { widecolumnMetrics, widecolumns } from '@leyyo/widecolumn';
 import { FakeDatabase, fakeLibraryError } from './fake.ts';
+import { recordedCount, recordedLabelValues, recordedTotal } from './recorded.ts';
 
-afterEach(() => {
+afterEach(async () => {
   widecolumnMetrics.$testReset();
   widecolumns.$testReset();
   config.$testReset();
+  await testResets.$testRun();
 });
 
 const bytes = new TextEncoder();
@@ -17,9 +18,7 @@ const bytes = new TextEncoder();
 describe('[7.1] metrics', () => {
   test('[7.1.1] operations are counted by result and timed, labelled by connection and op', async () => {
     config.load({ sources: [testTool.source()] });
-    const service = new MetricsService();
-    widecolumnMetrics.attach(service);
-    widecolumnMetrics.attach(service);
+    const infra = testTool.infra();
     const db = FakeDatabase.create('main').configure({}).attach();
     await db.connect();
     await db.createTable('people', ['profile']);
@@ -33,30 +32,21 @@ describe('[7.1] metrics', () => {
     await db.delete('people', 'user-42');
     await db.dropTable('people');
     await db.ping();
-    const text = await service.render();
+    const total = (op: string, result: string): number =>
+      recordedTotal(infra, 'widecolumn_operations_total', { connection: 'main', op, result });
     for (const op of ['connect', 'create-table', 'put', 'scan', 'delete', 'drop-table', 'ping']) {
-      assert.ok(
-        text.includes(`widecolumn_operations_total{connection="main",op="${op}",result="ok"} 1`),
-      );
+      assert.equal(total(op, 'ok'), 1, op);
     }
-    assert.ok(
-      text.includes('widecolumn_operations_total{connection="main",op="find",result="ok"} 1'),
-    );
-    assert.ok(
-      text.includes(
-        'widecolumn_operations_total{connection="main",op="find",result="not-found"} 1',
-      ),
-    );
-    assert.ok(
-      text.includes('widecolumn_operations_total{connection="main",op="find",result="error"} 1'),
-    );
-    assert.ok(
-      text.includes('widecolumn_operation_duration_seconds_count{connection="main",op="find"} 3'),
-    );
+    assert.equal(total('find', 'ok'), 1);
+    assert.equal(total('find', 'not-found'), 1);
+    assert.equal(total('find', 'error'), 1);
+    const duration = 'widecolumn_operation_duration_seconds';
+    assert.equal(recordedCount(infra, duration, { connection: 'main', op: 'find' }), 3);
     // Never a table, a key or a value (inf.4.3).
-    assert.ok(!text.includes('people'));
-    assert.ok(!text.includes('user-4'));
-    assert.ok(!text.includes('Ada'));
+    const values = recordedLabelValues(infra);
+    assert.ok(!values.some((v) => v.includes('people')));
+    assert.ok(!values.some((v) => v.includes('user-4')));
+    assert.ok(!values.some((v) => v.includes('Ada')));
     await db.close();
   });
 });
