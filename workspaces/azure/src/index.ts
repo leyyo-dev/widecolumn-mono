@@ -1,6 +1,6 @@
 import './guard.ts';
 
-export { WidecolumnAzure, WidecolumnAzureSetup } from './azure.ts';
+export { WIDECOLUMN_AZURE_MAX_TABLES, WidecolumnAzure, WidecolumnAzureSetup } from './azure.ts';
 export {
   WIDECOLUMN_AZURE_CONFIG,
   WidecolumnAzureConfig,

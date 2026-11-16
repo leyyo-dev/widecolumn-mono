@@ -196,6 +196,7 @@ export class WidecolumnCassandra extends WidecolumnBase<Client, WidecolumnCassan
         },
       );
     }
+    this.checkLimitOption('executeMaxRows', this.resolved().executeMaxRows);
     this.warnOverridden(this._library, OWN_KEYS);
     if (user !== undefined && this._library.authProvider !== undefined) {
       log.warn('authProvider of .native(...) is overridden by the user of the options', {
@@ -317,7 +318,7 @@ export class WidecolumnCassandra extends WidecolumnBase<Client, WidecolumnCassan
 
   protected errorClassOf(e: unknown): WidecolumnErrorClass | undefined {
     if (e instanceof errors.NoHostAvailableError) {
-      return WidecolumnUnavailableError;
+      return this._noHostClassOf(e);
     }
     if (e instanceof errors.OperationTimedOutError) {
       // The client's timeout of one request (readTimeout): the connection stays up.
@@ -333,6 +334,32 @@ export class WidecolumnCassandra extends WidecolumnBase<Client, WidecolumnCassan
       return WidecolumnQueryError;
     }
     return e instanceof errors.ResponseError ? CODES[e.code] : undefined;
+  }
+
+  /**
+   * The class of a `NoHostAvailableError` by the errors of the hosts it tried: every host busy
+   * (each connection at `maxRequestsPerConnection`) is a limit, every host refusing the credentials
+   * an authentication failure; neither marks the connection down. Anything else, or no host
+   * tried, is unavailable.
+   */
+  private _noHostClassOf(
+    e: InstanceType<typeof errors.NoHostAvailableError>,
+  ): WidecolumnErrorClass {
+    const inner = Object.values((e.innerErrors ?? {}) as Record<string, unknown>);
+    if (inner.length > 0 && inner.every((i) => i instanceof errors.BusyConnectionError)) {
+      return WidecolumnQuotaError;
+    }
+    if (
+      inner.length > 0 &&
+      inner.every(
+        (i) =>
+          i instanceof errors.AuthenticationError ||
+          (i instanceof errors.ResponseError && CODES[i.code] === WidecolumnAuthenticationError),
+      )
+    ) {
+      return WidecolumnAuthenticationError;
+    }
+    return WidecolumnUnavailableError;
   }
 
   /** A table name as a quoted identifier, so its case is kept. */

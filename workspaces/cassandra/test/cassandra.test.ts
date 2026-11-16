@@ -426,3 +426,57 @@ describe('[3.6] execute pages', () => {
     await open.close();
   });
 });
+
+describe('[3.7] busy and refused hosts', () => {
+  afterEach(() => {
+    widecolumns.$testReset();
+  });
+
+  test('[3.7.1] every host busy is a 429 and every host refusing the login an authentication error; neither is unavailable', () => {
+    const db = WidecolumnCassandra.create('hosts')
+      .configure({ contactPoints: ['localhost'], localDataCenter: 'dc1', keyspace: 'ks' })
+      .attach();
+    const { errors, types } = cassandra;
+    const busy = (host: string): Error => new errors.BusyConnectionError(host, 2048, 1);
+    const cases: [Error, abstract new (...args: never[]) => object][] = [
+      [
+        new errors.NoHostAvailableError({ a: busy('a:9042'), b: busy('b:9042') }),
+        WidecolumnQuotaError,
+      ],
+      [
+        new errors.NoHostAvailableError({
+          a: new errors.AuthenticationError('bad'),
+          b: new errors.ResponseError(types.responseErrorCodes.badCredentials, 'bad'),
+        }),
+        WidecolumnAuthenticationError,
+      ],
+      [
+        new errors.NoHostAvailableError({ a: busy('a:9042'), b: new Error('ECONNREFUSED') }),
+        WidecolumnUnavailableError,
+      ],
+      [new errors.NoHostAvailableError({}), WidecolumnUnavailableError],
+    ];
+    for (const [error, cls] of cases) {
+      assert.ok(db.mapError(error) instanceof cls, error.message);
+    }
+  });
+
+  test('[3.7.2] executeMaxRows out of its range is refused at connect', async () => {
+    for (const executeMaxRows of [-1, 2.5, Number.POSITIVE_INFINITY]) {
+      const db = WidecolumnCassandra.create(`rows-${String(Math.abs(executeMaxRows) | 0)}`)
+        .configure({
+          contactPoints: ['localhost'],
+          localDataCenter: 'dc1',
+          keyspace: 'ks',
+          executeMaxRows,
+        })
+        .attach();
+      assert.equal(
+        await testTool.rejectionCodeOf(db.connect()),
+        'leyyo.widecolumn.invalid-option',
+        String(executeMaxRows),
+      );
+      widecolumns.$testReset();
+    }
+  });
+});

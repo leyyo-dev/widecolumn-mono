@@ -143,6 +143,9 @@ export interface WidecolumnBaseLeyyo<O> {
   readonly library: unknown;
 }
 
+/** The longest time `setTimeout` waits (about 24.8 days); a longer one fires at once. */
+const MAX_TIMER_MS = 2_147_483_647;
+
 /** The rows of a scan when no limit is given. */
 const DEFAULT_LIMIT = 100;
 
@@ -259,9 +262,40 @@ export abstract class WidecolumnBase<
         area: 'widecolumn',
         name: this.name,
       });
-      this._widecolumnResolved = 'options' in read ? read.options : this.toOptions(read.config);
+      const options = 'options' in read ? read.options : this.toOptions(read.config);
+      this.checkLimitOption('timeoutMs', options.timeoutMs, MAX_TIMER_MS);
+      this.checkLimitOption('maxScanRows', options.maxScanRows);
+      this._widecolumnResolved = options;
     }
     return this._widecolumnResolved;
+  }
+
+  /**
+   * Checks a limit of the options: missing, or a whole number from `0` (no limit) to `max`
+   * (`Number.MAX_SAFE_INTEGER` by default; a time is at most 2147483647 ms, the longest timer of
+   * Node, since a longer one fires at once). A driver checks its own limits with it when it opens.
+   * @throws {DeveloperError} `leyyo.widecolumn.invalid-option`.
+   */
+  protected checkLimitOption(
+    field: string,
+    value: number | undefined,
+    max: number = Number.MAX_SAFE_INTEGER,
+  ): void {
+    if (value === undefined || (Number.isSafeInteger(value) && value >= 0 && value <= max)) {
+      return;
+    }
+    throw new DeveloperError(
+      'leyyo.widecolumn.invalid-option',
+      'A limit of a wide-column connection is a whole number from 0 to its maximum',
+      {
+        database: this.name,
+        field,
+        value,
+        max,
+        hint: 'A limit is a whole number; 0 turns it off. A negative, a fraction, NaN or Infinity cannot be honoured, and a time above 2147483647 ms would fire at once in Node.',
+        fix: `Give ${field} a whole number from 0 to ${String(max)} in the options or the config, or leave it out for the default.`,
+      },
+    );
   }
 
   /**

@@ -179,24 +179,25 @@ The error classes the package defines.
 
 The codes of the `DeveloperError`s the package throws: a mistake in the code or its setup, never a runtime failure.
 
-| Code                                 | Message                                                                          |
-| ------------------------------------ | -------------------------------------------------------------------------------- |
-| `leyyo.widecolumn.attached`          | This wide-column setup is already attached; create a new one                     |
-| `leyyo.widecolumn.duplicate-name`    | A wide-column connection of this name is already attached                        |
-| `leyyo.widecolumn.invalid-column`    | A column is a family (`profile`) or a family and a qualifier (`profile:name`)    |
-| `leyyo.widecolumn.invalid-family`    | A wide-column table needs at least one column family                             |
-| `leyyo.widecolumn.invalid-key`       | A row key is not empty                                                           |
-| `leyyo.widecolumn.invalid-limit`     | The limit of a scan is a positive integer (one above `maxScanRows` is lowered)   |
-| `leyyo.widecolumn.invalid-name`      | A wide-column connection name is kebab-case                                      |
-| `leyyo.widecolumn.invalid-qualifier` | A qualifier is not empty                                                         |
-| `leyyo.widecolumn.invalid-range`     | A scan takes a prefix or a range of keys, not both                               |
-| `leyyo.widecolumn.invalid-table`     | A table needs a name                                                             |
-| `leyyo.widecolumn.missing-options`   | A wide-column setup needs .configure(...) before .attach()                       |
-| `leyyo.widecolumn.no-scan`           | This wide-column database keeps no key order; read rows by key or through native |
-| `leyyo.widecolumn.not-found`         | No wide-column connection of this name                                           |
-| `leyyo.widecolumn.not-open`          | The native client exists once the connection is open                             |
-| `leyyo.widecolumn.repeated-option`   | .${method}() can be called once on a wide-column setup                           |
-| `leyyo.widecolumn.wrong-class`       | The wide-column connection of this name is of another class                      |
+| Code                                 | Message                                                                                                     |
+| ------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
+| `leyyo.widecolumn.attached`          | This wide-column setup is already attached; create a new one                                                |
+| `leyyo.widecolumn.duplicate-name`    | A wide-column connection of this name is already attached                                                   |
+| `leyyo.widecolumn.invalid-column`    | A column is a family (`profile`) or a family and a qualifier (`profile:name`)                               |
+| `leyyo.widecolumn.invalid-family`    | A wide-column table needs at least one column family                                                        |
+| `leyyo.widecolumn.invalid-key`       | A row key is not empty                                                                                      |
+| `leyyo.widecolumn.invalid-limit`     | The limit of a scan is a positive integer (one above `maxScanRows` is lowered)                              |
+| `leyyo.widecolumn.invalid-option`    | A limit of the options (`timeoutMs`, `maxScanRows`, a driver's own) is a whole number from 0 to its maximum |
+| `leyyo.widecolumn.invalid-name`      | A wide-column connection name is kebab-case                                                                 |
+| `leyyo.widecolumn.invalid-qualifier` | A qualifier is not empty                                                                                    |
+| `leyyo.widecolumn.invalid-range`     | A scan takes a prefix or a range of keys, not both                                                          |
+| `leyyo.widecolumn.invalid-table`     | A table needs a name                                                                                        |
+| `leyyo.widecolumn.missing-options`   | A wide-column setup needs .configure(...) before .attach()                                                  |
+| `leyyo.widecolumn.no-scan`           | This wide-column database keeps no key order; read rows by key or through native                            |
+| `leyyo.widecolumn.not-found`         | No wide-column connection of this name                                                                      |
+| `leyyo.widecolumn.not-open`          | The native client exists once the connection is open                                                        |
+| `leyyo.widecolumn.repeated-option`   | .${method}() can be called once on a wide-column setup                                                      |
+| `leyyo.widecolumn.wrong-class`       | The wide-column connection of this name is of another class                                                 |
 
 ## Literals
 

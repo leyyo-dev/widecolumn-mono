@@ -1,4 +1,4 @@
-import { DeveloperError, type HookSet } from '@leyyo/core';
+import { DeveloperError, logger, type HookSet } from '@leyyo/core';
 import {
   WidecolumnAuthenticationError,
   WidecolumnBase,
@@ -77,6 +77,9 @@ const BATCH_BYTES = 4 * 1024 * 1024;
  */
 const ACTION_OVERHEAD_BYTES = 1024;
 
+/** The table clients a connection keeps when the options give no `maxTables`. */
+export const WIDECOLUMN_AZURE_MAX_TABLES = 1000;
+
 /** The characters a key of the Table service never holds, and `%`, which escapes them. */
 const FORBIDDEN = '/\\#?%';
 
@@ -99,6 +102,7 @@ export class WidecolumnAzure extends WidecolumnBase<
 > {
   private readonly _library: TableServiceClientOptions | undefined;
   private readonly _tables = new Map<string, TableClient>();
+  private _tablesCapWarned = false;
 
   /** The setup of an Azure Table connection. */
   static create(name?: string): WidecolumnAzureSetup {
@@ -124,6 +128,7 @@ export class WidecolumnAzure extends WidecolumnBase<
    * @throws {DeveloperError} `leyyo.widecolumn.azure.missing-account` without either.
    */
   protected async open(): Promise<TableServiceClient> {
+    this.checkLimitOption('maxTables', this.resolved().maxTables);
     const { connectionString, url, credential } = this._account();
     const client =
       connectionString !== undefined
@@ -184,7 +189,7 @@ export class WidecolumnAzure extends WidecolumnBase<
         ]);
       }
     }
-    await this._submit(table, actions);
+    await this._submit(table, actions, this._operation());
   }
 
   protected async removeRow(
@@ -196,14 +201,16 @@ export class WidecolumnAzure extends WidecolumnBase<
     const partitionKey = this._escape(key);
     const filter = this._and(odata`PartitionKey eq ${partitionKey}`, this._filterOf(columns));
     const actions: TransactionAction[] = [];
+    // One deadline over the listing and every transaction of the delete.
+    const operation = this._operation();
     const entities = this._client(table).listEntities<CellEntity>({
       queryOptions: { filter, select: ['RowKey'] },
-      ...this._operation(),
+      ...operation,
     });
     for await (const entity of entities) {
       actions.push(['delete', { partitionKey, rowKey: entity.rowKey }]);
     }
-    await this._submit(table, actions);
+    await this._submit(table, actions, operation);
   }
 
   protected async scanRows(
@@ -225,6 +232,10 @@ export class WidecolumnAzure extends WidecolumnBase<
 
   protected errorClassOf(e: unknown): WidecolumnErrorClass | undefined {
     if (e instanceof RestError) {
+      if (e.statusCode === undefined && e.code === RestError.PARSE_ERROR) {
+        // An answer that could not be read: the service answered, so it is not down.
+        return WidecolumnDatabaseError;
+      }
       if (e.statusCode === undefined) {
         // No answer: the request did not reach the service.
         return WidecolumnUnavailableError;
@@ -238,10 +249,17 @@ export class WidecolumnAzure extends WidecolumnBase<
     return undefined;
   }
 
-  /** The client of a table, made once per table and connection. */
+  /**
+   * The client of a table, made once per table and connection. At most `maxTables` are kept; the
+   * one used least recently is dropped first (it holds no connection) and made again on its next
+   * use, with a warning logged once per connection.
+   */
   private _client(table: string): TableClient {
     const found = this._tables.get(table);
     if (found !== undefined) {
+      // Most recently used last.
+      this._tables.delete(table);
+      this._tables.set(table, found);
       return found;
     }
     const { connectionString, url, credential } = this._account();
@@ -252,6 +270,22 @@ export class WidecolumnAzure extends WidecolumnBase<
           ? new TableClient(url, table, this._library)
           : new TableClient(url, table, credential as NamedKeyCredential, this._library);
     this._tables.set(table, client);
+    const given = this.resolved().maxTables ?? WIDECOLUMN_AZURE_MAX_TABLES;
+    if (given > 0 && this._tables.size > given) {
+      const [oldest] = this._tables.keys();
+      if (oldest !== undefined) {
+        this._tables.delete(oldest);
+      }
+      if (!this._tablesCapWarned) {
+        this._tablesCapWarned = true;
+        logger
+          .named(this)
+          .warn('More tables than maxTables are used; the oldest client is dropped', {
+            database: this.name,
+            max: given,
+          });
+      }
+    }
     return client;
   }
 
@@ -287,11 +321,17 @@ export class WidecolumnAzure extends WidecolumnBase<
   /**
    * Runs actions of one partition in transactions of at most 100 actions and 4 MiB of payload;
    * an action larger than that alone goes in a transaction of its own, which the service refuses.
+   * The transactions share the deadline of the operation (`timeoutMs` in total, never per
+   * transaction).
    */
-  private async _submit(table: string, actions: readonly TransactionAction[]): Promise<void> {
+  private async _submit(
+    table: string,
+    actions: readonly TransactionAction[],
+    operation: { abortSignal?: AbortSignal },
+  ): Promise<void> {
     const client = this._client(table);
     for (const batch of this._batchesOf(actions)) {
-      await client.submitTransaction(batch, this._operation());
+      await client.submitTransaction(batch, operation);
     }
   }
 

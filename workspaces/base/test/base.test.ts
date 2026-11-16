@@ -461,3 +461,33 @@ describe('[3.11] host close', () => {
     ]);
   });
 });
+
+describe('[3.12] limits out of range', () => {
+  test('[3.12.1] timeoutMs and maxScanRows out of their ranges are refused at connect; 0 and the maximum are taken', async () => {
+    const bad: Record<string, number>[] = [
+      { timeoutMs: -1 },
+      { timeoutMs: 1.5 },
+      { timeoutMs: Number.NaN },
+      { timeoutMs: Number.POSITIVE_INFINITY },
+      { timeoutMs: 2_147_483_648 },
+      { maxScanRows: -5 },
+      { maxScanRows: Number.POSITIVE_INFINITY },
+    ];
+    for (const [index, options] of bad.entries()) {
+      const db = FakeDatabase.create(`bad-${String(index)}`)
+        .configure(options)
+        .attach();
+      assert.equal(
+        await testTool.rejectionCodeOf(db.connect()),
+        'leyyo.widecolumn.invalid-option',
+        JSON.stringify(options),
+      );
+      assert.equal(db.isConnected, false);
+    }
+    const edge = FakeDatabase.create('edge')
+      .configure({ timeoutMs: 2_147_483_647, maxScanRows: 0 })
+      .attach();
+    await edge.connect();
+    assert.equal(edge.limitMs, 2_147_483_647);
+  });
+});

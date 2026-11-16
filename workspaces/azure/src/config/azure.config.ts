@@ -18,6 +18,12 @@ export interface WidecolumnAzureConf extends WidecolumnOptions {
    * connection string: with a SAS in it, or with `credential`.
    */
   readonly url?: string | undefined;
+  /**
+   * The most table clients the connection keeps, one per table used; the one used least recently
+   * is dropped first and made again on its next use. `WIDECOLUMN_AZURE_MAX_TABLES` (1000) when
+   * missing, no limit with `0`.
+   */
+  readonly maxTables?: number | undefined;
 }
 
 /** The options of an Azure Table connection: those of the config and a credential object. */
@@ -46,4 +52,9 @@ export class WidecolumnAzureConfig implements WidecolumnAzureConf {
    * to it); 100 000 when missing, no limit with `0`.
    */
   @Field('integer | undefined') maxScanRows: number | undefined;
+  /**
+   * `WIDECOLUMN_AZURE_MAX_TABLES`: the most table clients kept, one per table used; the least
+   * recently used is dropped first; 1000 when missing, no limit with `0`.
+   */
+  @Field('integer | undefined') maxTables: number | undefined;
 }

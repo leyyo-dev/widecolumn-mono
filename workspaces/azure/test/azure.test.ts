@@ -167,3 +167,81 @@ describe('[3.3] sealed fields', () => {
     testMatch.same(sealed, ['connectionString', 'url']);
   });
 });
+
+describe('[3.4] limits', () => {
+  afterEach(() => {
+    widecolumns.$testReset();
+    vi.restoreAllMocks();
+  });
+
+  const mockLifecycle = (): void => {
+    const proto = WidecolumnAzure.prototype as unknown as {
+      open(): Promise<unknown>;
+      shut(native: unknown): Promise<void>;
+    };
+    vi.spyOn(proto, 'open').mockResolvedValue({});
+    vi.spyOn(proto, 'shut').mockResolvedValue(undefined);
+  };
+
+  test('[3.4.1] maxTables bounds the table clients; the least recently used is dropped and made again on its next use', async () => {
+    mockLifecycle();
+    const made: string[] = [];
+    vi.spyOn(azureTables.TableClient, 'fromConnectionString').mockImplementation(
+      (_connection, table) => {
+        made.push(table);
+        return {
+          submitTransaction: () => Promise.resolve({}),
+        } as unknown as azureTables.TableClient;
+      },
+    );
+    const db = WidecolumnAzure.create('tables')
+      .configure({ connectionString: 'UseDevelopmentStorage=true', maxTables: 2 })
+      .attach();
+    await db.connect();
+    for (const table of ['a', 'b', 'a', 'c', 'a', 'b']) {
+      await db.put(table, 'k', { f: { q: 'v' } });
+    }
+    // a, b; a is used again; c drops b; a stays; b is made again (dropping c).
+    testMatch.same(made, ['a', 'b', 'c', 'b']);
+    await db.close();
+  });
+
+  test('[3.4.2] the transactions of one put share one deadline', async () => {
+    mockLifecycle();
+    const signals: unknown[] = [];
+    vi.spyOn(azureTables.TableClient.prototype, 'submitTransaction').mockImplementation(
+      (_actions, options) => {
+        signals.push(options?.abortSignal);
+        return Promise.resolve({} as never);
+      },
+    );
+    const db = WidecolumnAzure.create('deadline')
+      .configure({ connectionString: 'UseDevelopmentStorage=true' })
+      .attach();
+    await db.connect();
+    await db.put('files', 'k', {
+      f: Object.fromEntries(Array.from({ length: 250 }, (_v, i) => [`q${String(i)}`, 'x'])),
+    });
+    assert.equal(signals.length, 3);
+    assert.ok(signals[0] !== undefined);
+    assert.ok(signals.every((s) => s === signals[0]));
+    await db.close();
+  });
+
+  test('[3.4.3] an answer that cannot be read is a database error, never unavailable', () => {
+    const db = WidecolumnAzure.create('parse')
+      .configure({ connectionString: 'UseDevelopmentStorage=true' })
+      .attach();
+    const error = new azureTables.RestError('bad body', {
+      code: azureTables.RestError.PARSE_ERROR,
+    });
+    assert.ok(db.mapError(error) instanceof WidecolumnDatabaseError);
+  });
+
+  test('[3.4.4] maxTables out of its range is refused at connect', async () => {
+    const db = WidecolumnAzure.create('bad-tables')
+      .configure({ connectionString: 'UseDevelopmentStorage=true', maxTables: -1 })
+      .attach();
+    assert.equal(await testTool.rejectionCodeOf(db.connect()), 'leyyo.widecolumn.invalid-option');
+  });
+});
