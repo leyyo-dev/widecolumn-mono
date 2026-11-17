@@ -1,0 +1,217 @@
+# Use cases
+
+The reasons behind features, written down when they were decided, so the examples, the tutorials
+and the getting-started guide (Phase 6 of `common-mono/docs/todo.md`) can tell the story behind
+each API. One section per feature: the situation, what NestJS does, what Leyyo offers, what it
+brings and why it is shaped this way.
+
+## One row model for Cassandra, Bigtable, HBase and Azure Tables (2026-11-07)
+
+**Situation.** A team keeps user profiles in Cassandra on premises and is asked to run the same
+service on Google Cloud, where the store is Bigtable. The two clients have nothing in common: CQL
+statements on one side, row mutations over gRPC on the other. The repository code is written
+twice, and so are its tests.
+
+**In NestJS.** There is no official module for any wide-column database. A team installs
+`cassandra-driver`, `@google-cloud/bigtable` or `@azure/data-tables` and wraps each in a provider
+of its own; HBase has no maintained Node.js client at all. Each client keeps its own API, its own
+errors and its own idea of a row.
+
+**What Leyyo offers.** One base, `WidecolumnBase`, with the model Bigtable, HBase and Azure Tables
+share: tables of rows sorted by key, cells in column families. Four drivers implement it
+(`@leyyo/widecolumn-cassandra`, which also covers ScyllaDB, Amazon Keyspaces, Cosmos DB for
+Apache Cassandra and Astra; `-bigtable`; `-hbase`; `-azure`, which also covers Cosmos DB for
+Table).
+
+```ts
+await db.createTable('users', ['profile', 'stats']);
+await db.put('users', 'user-1', { profile: { name: 'Ada' }, stats: { visits: '3' } });
+await db.find('users', 'user-1', { columns: ['profile:name'] });
+await db.delete('users', 'user-1', ['stats']); // a family; no columns: the whole row
+await db.scan('users', { prefix: 'user-', limit: 50 });
+```
+
+**What it brings.**
+
+- The repository code is written once; moving from Cassandra to Bigtable is a change of setup.
+- One `put` is one atomic write of the row on all four databases.
+- What the model does not cover stays reachable: `native` gives the library's client, and
+  Cassandra keeps CQL through `execute`.
+
+**Why it is shaped this way.** The common API is the row model, not CQL: three of the four
+databases speak it natively, and Cassandra holds it in a table of fixed shape
+(`PRIMARY KEY ((key), family, qualifier)`), so a row is one partition and its write is atomic. A
+cell holds text or bytes; encoding numbers or JSON is left to the application.
+
+## HBase without a Node.js client (2026-11-07)
+
+**Situation.** A company runs HBase for years of event logs and wants a Node.js service to read
+them. Node.js has no maintained Thrift or native HBase client.
+
+**In NestJS.** The team calls HBase's REST server with `HttpService` and builds the URLs, the
+base64 cell encoding and the error handling by hand.
+
+**What Leyyo offers.** `@leyyo/widecolumn-hbase` speaks the REST server through `@leyyo/http` and
+gives the same row model as the other drivers.
+
+```ts
+WidecolumnHbase.create('logs').configure({ url: 'http://hbase-rest:8080' }).attach();
+```
+
+**What it brings.**
+
+- HBase becomes one more driver behind `WidecolumnBase`, with the same errors and the same tests.
+- Credentials come only from `tokenProvider` or `basicAuth`; HBase is a third party of
+  `HttpClient`, so no correlation id or token of the platform leaks to it.
+
+**Why it is shaped this way.** The suite runs against a fake REST server in memory on every
+build. A real HBase server has not run it yet (todo [8], `acc`): the `dajobe/hbase` image did not
+start on an arm64 machine, so the statuses HBase gives for an unknown family and an empty scan are
+what the fake assumes.
+
+## A scan that is refused where the keys have no order (2026-11-07)
+
+**Situation.** A developer writes `scan('users', { prefix: 'user-' })` against Cassandra. Its
+partitioner orders rows by a hash of the key, so a prefix or a key range cannot be read in order;
+a hand-written "scan" turns into a full table read that looks right in tests and times out in
+production.
+
+**In NestJS.** Nothing stops it: each client is used directly, and the mistake shows up only under
+load.
+
+**What Leyyo offers.** Every driver says whether it can scan (`hasScan`). The Cassandra driver
+sets it to `false`, and the base refuses `scan` before anything is sent, with a `DeveloperError`
+(`leyyo.widecolumn.no-scan`) whose hint explains why.
+
+**What it brings.**
+
+- The wrong access pattern fails at the first call, on a developer machine, not under load.
+- Code that must run on several databases can check `db.hasScan` and choose another path.
+
+## One set of errors for every wide-column database (2026-11-07, 429 since 2026-11-15)
+
+**Situation.** Cassandra reports an overloaded node, Bigtable `RESOURCE_EXHAUSTED`, HBase a quota
+exception and Azure a 429 or `ServerBusy`. A team that wants to retry throttled calls has to know
+all four.
+
+**In NestJS.** Library errors pass through as they are; an exception filter per library maps
+them, if someone writes one.
+
+**What Leyyo offers.** Six classes in `@leyyo/widecolumn`, mapped from every driver:
+`WidecolumnUnavailableError` (503), `WidecolumnTimeoutError` (504), `WidecolumnQuotaError` (429),
+`WidecolumnAuthenticationError`, `WidecolumnQueryError` and `WidecolumnDatabaseError`. Their
+params are the connection name and the operation, never the values of the cells.
+
+```ts
+try {
+  await db.put('users', key, cells);
+} catch (e) {
+  if (e instanceof WidecolumnQuotaError) {
+    // throttled on any of the four databases: back off and retry
+  }
+  throw e;
+}
+```
+
+**What it brings.**
+
+- One retry policy and one error handler for every database.
+- Only `WidecolumnUnavailableError` marks an optional connection down; a throttled or slow call
+  fails alone and leaves the connection up.
+- Throttling is a 429 in every Leyyo package (the user's decision of 2026-11-15), so a gateway or
+  a client sees the same status whatever database is behind.
+
+## A memory database and a suite every driver passes (2026-11-07)
+
+**Situation.** A team wants unit tests for code that writes rows, without a Cassandra cluster on
+every laptop, and wants to know that a new driver behaves like the others.
+
+**In NestJS.** There is no in-memory wide-column store; teams mock the client, and the mock
+behaves as its author thought the database does.
+
+**What Leyyo offers.** `@leyyo/widecolumn/testing` ships `WidecolumnMemory`, a database in the
+process, and `widecolumnSuite`, the behaviour every driver must have. The suite runs against the
+memory database on every build and against each server when its address is set; `gaps` names the
+tests a target skips, with the reason.
+
+```ts
+widecolumnSuite(2, {
+  attach: (name) => WidecolumnCassandra.create(name).configure(options).attach(),
+  gaps: { '5.2': 'Cassandra has no column families; the table keeps any family' },
+});
+```
+
+**What it brings.**
+
+- Service tests run on the memory database, which behaves like the drivers because it passes the
+  same suite.
+- Differences between databases are written down in `gaps`, not discovered in production.
+- Bigtable has passed it only on the emulator, Azure only on Azurite and Cassandra only on
+  ScyllaDB; real accounts are still to come (todo [7], `acc`).
+
+## Reads that never run without an end (2026-11-07, wide rows since 2026-11-15)
+
+**Situation.** A `scan` with a large `limit`, or a CQL query without one, reads millions of rows
+into memory and takes the pod down. A wide Cassandra row read with one `execute` gives only its
+first page, and the rest is lost without a word.
+
+**In NestJS.** Limits are whatever each client does by default; nothing is shared.
+
+**What Leyyo offers.** `maxScanRows` (100 000 by default) bounds every `scan`: a larger `limit` is
+lowered to it, with a warning once per connection, as `pag.2.7` corrects a value out of range.
+Cassandra's `execute` reads every page up to `executeMaxRows` and fails with
+`WidecolumnQueryError` beyond it, and a `find` follows the pages of a wide partition to its end.
+`timeoutMs` bounds each operation.
+
+**What it brings.**
+
+- No silent cut: a result is complete or the call fails.
+- One option name for the same limit on every database; `0` turns a limit off.
+
+## Named connections in the lifecycle (2026-11-07)
+
+**Situation.** A service talks to two Bigtable instances and one Cassandra cluster. Each needs to
+open at start, close at shutdown, show up in health checks and in metrics.
+
+**In NestJS.** A custom provider per connection, `onModuleInit` and `onApplicationShutdown` by
+hand, a Terminus indicator and Prometheus metrics written for each.
+
+**What Leyyo offers.** The `dsr` pattern of every Leyyo data source: `create(name)`,
+`.configure(...)`, `.attach()`; the pool `widecolumns`; `@InjectWidecolumn`; `WidecolumnHost`
+opens every connection at bootstrap and closes them at shutdown.
+
+```ts
+WidecolumnCassandra.create('profiles').configure(WIDECOLUMN_CASSANDRA_CONFIG).attach();
+
+class ProfileService {
+  @InjectWidecolumn(WidecolumnCassandra, 'profiles') accessor db!: WidecolumnCassandra;
+}
+```
+
+**What it brings.**
+
+- Every connection gets a health check (`widecolumn-<name>`) and the metrics
+  `widecolumn_operations_total` and `widecolumn_operation_duration_seconds` without code.
+- `widecolumns.hook(...)` tells a hook or a transport when a connection opened or closed, with
+  the secrets of its config as digests.
+- A connection named `profiles` reads `WIDECOLUMN_CASSANDRA_PROFILES_*`; nothing connects before
+  bootstrap.
+
+## Versions, TTL and conditional writes (planned, todo [1], [2], [3])
+
+**Situation.** Wide-column databases can keep older versions of a cell, expire cells and update
+counters or check-and-put atomically. Today a family keeps one version, and these features are
+reached through `native`.
+
+**What is planned.** Reading older versions and writing with a timestamp (todo [1]); a time to
+live per cell or family (todo [2], not on Azure, which has none); `increment` and check-and-put
+on the databases that have them (todo [3]). Until then `native` gives each library's own calls.
+
+## Many rows at once (planned, todo [4], [5], [6])
+
+**Situation.** Loading a feed of thousands of rows one `put` at a time, or reading a large range
+up to `limit` and then starting again, is slow.
+
+**What is planned.** `findMany(table, keys)` where the database has a multi-get (todo [4]), large
+scans as a stream or page by page (todo [5]) and bulk writes of many rows in one call (todo [6]).
+Today a large range is read in parts, starting each after the last key.
