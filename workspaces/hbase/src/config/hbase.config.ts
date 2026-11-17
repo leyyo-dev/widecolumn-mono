@@ -42,18 +42,18 @@ export interface WidecolumnHbaseOptions extends WidecolumnHbaseConf {
 @Config(WIDECOLUMN_HBASE_CONFIG, { prefix: 'WIDECOLUMN_HBASE', onDemand: true })
 export class WidecolumnHbaseConfig implements WidecolumnHbaseConf {
   /** `WIDECOLUMN_HBASE_URL`: the address of the REST server. */
-  @Field('text') @Sealed() url!: string;
+  @Field('leyyo.core.PlainText') @Sealed() url!: string;
   /** `WIDECOLUMN_HBASE_NAMESPACE`: the namespace of the tables; `default` when missing. */
-  @Field('text | undefined') @Sealed() namespace: string | undefined;
+  @Field('leyyo.core.PlainText | undefined') @Sealed() namespace: string | undefined;
   /** `WIDECOLUMN_HBASE_USER`: the user of Basic auth; none when missing. */
-  @Field('text | undefined') @Sealed() user: string | undefined;
+  @Field('leyyo.core.PlainText | undefined') @Sealed() user: string | undefined;
   /** `WIDECOLUMN_HBASE_PASSWORD`: the password of Basic auth. */
-  @Field('text | undefined') @Secret() @Sealed() password: string | undefined;
+  @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() password: string | undefined;
   /** `WIDECOLUMN_HBASE_TIMEOUT_MS`: how long one request may take; the limit of the http-client provider when missing or `0`. */
-  @Field('integer | undefined') timeoutMs: number | undefined;
+  @Field('leyyo.core.Integer | undefined') timeoutMs: number | undefined;
   /**
    * `WIDECOLUMN_HBASE_MAX_SCAN_ROWS`: the most rows one scan reads (a larger `limit` is lowered
    * to it); 100 000 when missing, no limit with `0`.
    */
-  @Field('integer | undefined') maxScanRows: number | undefined;
+  @Field('leyyo.core.Integer | undefined') maxScanRows: number | undefined;
 }

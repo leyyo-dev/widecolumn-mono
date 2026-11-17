@@ -42,19 +42,20 @@ export interface WidecolumnAzureOptions extends WidecolumnAzureConf {
 @Config(WIDECOLUMN_AZURE_CONFIG, { prefix: 'WIDECOLUMN_AZURE', onDemand: true })
 export class WidecolumnAzureConfig implements WidecolumnAzureConf {
   /** `WIDECOLUMN_AZURE_CONNECTION_STRING`: the connection string of the account. */
-  @Field('text | undefined') @Secret() @Sealed() connectionString: string | undefined;
+  @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() connectionString:
+    string | undefined;
   /** `WIDECOLUMN_AZURE_URL`: the table endpoint, instead of a connection string. */
-  @Field('text | undefined') @Secret() @Sealed() url: string | undefined;
+  @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() url: string | undefined;
   /** `WIDECOLUMN_AZURE_TIMEOUT_MS`: how long one operation may take; 5 minutes when missing, no limit with `0`. */
-  @Field('integer | undefined') timeoutMs: number | undefined;
+  @Field('leyyo.core.Integer | undefined') timeoutMs: number | undefined;
   /**
    * `WIDECOLUMN_AZURE_MAX_SCAN_ROWS`: the most rows one scan reads (a larger `limit` is lowered
    * to it); 100 000 when missing, no limit with `0`.
    */
-  @Field('integer | undefined') maxScanRows: number | undefined;
+  @Field('leyyo.core.Integer | undefined') maxScanRows: number | undefined;
   /**
    * `WIDECOLUMN_AZURE_MAX_TABLES`: the most table clients kept, one per table used; the least
    * recently used is dropped first; 1000 when missing, no limit with `0`.
    */
-  @Field('integer | undefined') maxTables: number | undefined;
+  @Field('leyyo.core.Integer | undefined') maxTables: number | undefined;
 }

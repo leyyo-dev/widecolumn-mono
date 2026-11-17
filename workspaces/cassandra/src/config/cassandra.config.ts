@@ -35,20 +35,20 @@ export interface WidecolumnCassandraOptions extends WidecolumnOptions {
 @Config(WIDECOLUMN_CASSANDRA_CONFIG, { prefix: 'WIDECOLUMN_CASSANDRA', onDemand: true })
 export class WidecolumnCassandraConfig implements WidecolumnCassandraOptions {
   /** `WIDECOLUMN_CASSANDRA_CONTACT_POINTS`: the nodes to reach first, `;`-separated. */
-  @Field('List<text>') @Sealed() contactPoints!: string[];
+  @Field('List<leyyo.core.PlainText>') @Sealed() contactPoints!: string[];
   /** `WIDECOLUMN_CASSANDRA_LOCAL_DATA_CENTER`: the data center the driver talks to. */
-  @Field('text') @Sealed() localDataCenter!: string;
+  @Field('leyyo.core.PlainText') @Sealed() localDataCenter!: string;
   /** `WIDECOLUMN_CASSANDRA_KEYSPACE`: the keyspace of the tables. */
-  @Field('text') @Sealed() keyspace!: string;
+  @Field('leyyo.core.PlainText') @Sealed() keyspace!: string;
   /** `WIDECOLUMN_CASSANDRA_USER`: the user; no login when missing. */
-  @Field('text | undefined') @Sealed() user: string | undefined;
+  @Field('leyyo.core.PlainText | undefined') @Sealed() user: string | undefined;
   /** `WIDECOLUMN_CASSANDRA_PASSWORD`: the password of the user. */
-  @Field('text | undefined') @Secret() @Sealed() password: string | undefined;
+  @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() password: string | undefined;
   /** `WIDECOLUMN_CASSANDRA_TIMEOUT_MS`: how long one request may take (the driver's `readTimeout`); the driver's 12 s when missing, no limit with `0`. */
-  @Field('integer | undefined') timeoutMs: number | undefined;
+  @Field('leyyo.core.Integer | undefined') timeoutMs: number | undefined;
   /**
    * `WIDECOLUMN_CASSANDRA_EXECUTE_MAX_ROWS`: the most rows `execute` reads, page by page; a larger
    * result fails; 100 000 when missing, no limit with `0`.
    */
-  @Field('integer | undefined') executeMaxRows: number | undefined;
+  @Field('leyyo.core.Integer | undefined') executeMaxRows: number | undefined;
 }
