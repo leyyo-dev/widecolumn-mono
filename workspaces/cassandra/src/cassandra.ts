@@ -52,6 +52,14 @@ const READ_PAGE_ROWS = 5000;
 /** The most rows `execute` reads when the options give no `executeMaxRows`. */
 export const WIDECOLUMN_CASSANDRA_EXECUTE_MAX_ROWS = 100_000;
 
+/**
+ * The timeouts of one connection after which the driver drops it as defunct and opens another
+ * (`socketOptions.defunctReadTimeoutThreshold`). The library's own 64 keeps a connection that
+ * stopped answering in the pool for up to 64 more timed-out requests; `.native({ socketOptions:
+ * { defunctReadTimeoutThreshold } })` overrides it.
+ */
+export const WIDECOLUMN_CASSANDRA_DEFUNCT_READ_TIMEOUT_THRESHOLD = 3;
+
 /** The keys of the client's options that the options of the connection set. */
 const OWN_KEYS = ['contactPoints', 'localDataCenter', 'keyspace', 'credentials'] as const;
 
@@ -180,7 +188,8 @@ export class WidecolumnCassandra extends WidecolumnBase<Client, WidecolumnCassan
   }
 
   /**
-   * Creates the client and connects; the options win over `.native(...)`.
+   * Creates the client and connects; the options win over `.native(...)`, and `.native(...)` over
+   * the driver's defaults (`WIDECOLUMN_CASSANDRA_DEFUNCT_READ_TIMEOUT_THRESHOLD`).
    * @throws {DeveloperError} `leyyo.widecolumn.cassandra.missing-keyspace`.
    */
   protected async open(): Promise<Client> {
@@ -205,6 +214,10 @@ export class WidecolumnCassandra extends WidecolumnBase<Client, WidecolumnCassan
     }
     const client = new Client({
       ...this._library,
+      socketOptions: {
+        defunctReadTimeoutThreshold: WIDECOLUMN_CASSANDRA_DEFUNCT_READ_TIMEOUT_THRESHOLD,
+        ...this._library.socketOptions,
+      },
       contactPoints: [...contactPoints],
       localDataCenter,
       keyspace,

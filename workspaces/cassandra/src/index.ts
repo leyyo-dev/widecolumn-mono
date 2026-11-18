@@ -1,6 +1,7 @@
 import './guard.ts';
 
 export {
+  WIDECOLUMN_CASSANDRA_DEFUNCT_READ_TIMEOUT_THRESHOLD,
   WIDECOLUMN_CASSANDRA_EXECUTE_MAX_ROWS,
   WidecolumnCassandra,
   WidecolumnCassandraSetup,

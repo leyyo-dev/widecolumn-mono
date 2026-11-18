@@ -24,6 +24,7 @@ import { widecolumnSuite } from '@leyyo/widecolumn/testing';
 import {
   cassandra,
   WIDECOLUMN_CASSANDRA_CONFIG,
+  WIDECOLUMN_CASSANDRA_DEFUNCT_READ_TIMEOUT_THRESHOLD,
   WidecolumnCassandra,
   WidecolumnCassandraConfig,
   type WidecolumnCassandraOptions,
@@ -478,5 +479,48 @@ describe('[3.7] busy and refused hosts', () => {
       );
       widecolumns.$testReset();
     }
+  });
+});
+
+describe('[3.8] client options', () => {
+  afterEach(() => {
+    widecolumns.$testReset();
+    vi.restoreAllMocks();
+  });
+
+  /** The socket options of the client that `connect` built, without a server. */
+  const socketOptionsOf = async (
+    db: WidecolumnCassandra,
+  ): Promise<{ defunctReadTimeoutThreshold?: number; readTimeout?: number }> => {
+    vi.spyOn(cassandra.Client.prototype, 'connect').mockResolvedValue(undefined);
+    vi.spyOn(cassandra.Client.prototype, 'shutdown').mockResolvedValue(undefined);
+    await db.connect();
+    // The options the client merged with the library's defaults; its typings leave them out.
+    const client = db.native as unknown as {
+      options: { socketOptions?: { defunctReadTimeoutThreshold?: number; readTimeout?: number } };
+    };
+    const options = client.options.socketOptions ?? {};
+    await db.close();
+    return options;
+  };
+
+  test("[3.8.1] a connection is dropped after a few timeouts, not the library's 64; .native(...) overrides it", async () => {
+    const own = WidecolumnCassandra.create('defunct')
+      .configure({ contactPoints: ['cassandra'], localDataCenter: 'dc1', keyspace: 'app' })
+      .attach();
+    const ownOptions = await socketOptionsOf(own);
+    assert.equal(WIDECOLUMN_CASSANDRA_DEFUNCT_READ_TIMEOUT_THRESHOLD, 3);
+    assert.equal(ownOptions.defunctReadTimeoutThreshold, 3);
+    // The rest of the library's socket defaults stay.
+    assert.equal(ownOptions.readTimeout, 12_000);
+    vi.restoreAllMocks();
+    const given = WidecolumnCassandra.create('given')
+      .configure({ contactPoints: ['cassandra'], localDataCenter: 'dc1', keyspace: 'app' })
+      .native({ socketOptions: { defunctReadTimeoutThreshold: 10, readTimeout: 5000 } })
+      .attach();
+    testMatch.like(await socketOptionsOf(given), {
+      defunctReadTimeoutThreshold: 10,
+      readTimeout: 5000,
+    });
   });
 });
