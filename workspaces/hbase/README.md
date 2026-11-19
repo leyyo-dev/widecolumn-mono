@@ -56,6 +56,17 @@ The REST server is a third party: no correlation id, credentials only from `toke
 mutation of the row. Keys, families and qualifiers go into the path encoded, keys and values into
 the JSON in Base64. `timeoutMs` is the timeout of every request (the http-client provider's when missing or `0`). `native` is the `HttpClient`.
 
+`putIf` and `deleteIf` are the REST server's check-and-put and check-and-delete
+(`PUT /<table>/<row>?check=put` and `?check=delete`; the last cell of the cell set is the cell to
+compare, `304 Not Modified` when it differs), atomic on the region server:
+
+- A cell that must be missing (`value: undefined`) is checked with an empty value, which HBase reads
+  as "missing or empty": a cell that holds empty bytes counts as missing too.
+- The server checks only a cell that the same request writes. A check of a value that the cells
+  don't write writes that value back unchanged; a check of a missing cell that the cells don't write
+  can't be sent and is a developer error (`leyyo.widecolumn.invalid-check`).
+- `deleteIf` of a whole row deletes all the families of the table (one schema read first).
+
 <!-- lists:start -->
 
 ## Environment variables

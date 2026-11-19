@@ -26,7 +26,8 @@
     "workspaces/cassandra",
     "workspaces/bigtable",
     "workspaces/hbase",
-    "workspaces/azure"
+    "workspaces/azure",
+    "workspaces/migrate"
   ],
   "engines": {
     "node": ">=26"

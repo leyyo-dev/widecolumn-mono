@@ -90,6 +90,25 @@ export interface WidecolumnRange {
   readonly columns: readonly WidecolumnColumn[];
 }
 
+/**
+ * A condition on one cell of a row, for `putIf` and `deleteIf`: the value the cell holds now, or
+ * `undefined` when it must be missing.
+ */
+export interface WidecolumnCheck {
+  /** The cell: `family:qualifier`. */
+  readonly column: string;
+  /** The value the cell must hold; `undefined` when the cell must be missing. */
+  readonly value: WidecolumnValue | undefined;
+}
+
+/** A condition of `putIf` and `deleteIf` as a driver gets it. */
+export interface WidecolumnRawCheck {
+  readonly family: string;
+  readonly qualifier: string;
+  /** The bytes the cell must hold; `undefined` when it must be missing. */
+  readonly value: Uint8Array | undefined;
+}
+
 /** A row as drivers give it: the values as bytes. */
 export type WidecolumnRawRow = WidecolumnRow<Uint8Array>;
 
@@ -575,6 +594,23 @@ export abstract class WidecolumnBase<
   private async _putRow(table: string, key: string, cells: WidecolumnCells): Promise<void> {
     this._checkTable(table);
     this._checkKey(key);
+    const raw = this._rawCellsOf(cells);
+    const native = this.getOpenNative('put');
+    if (raw.size === 0) {
+      return;
+    }
+    try {
+      await this.writeRow(native, table, key, raw);
+    } catch (e) {
+      throw this.mapError(e, 'put');
+    }
+  }
+
+  /**
+   * The cells of `put` and `putIf` as bytes; families without cells are left out.
+   * @throws {DeveloperError} `leyyo.widecolumn.invalid-family`, `leyyo.widecolumn.invalid-qualifier`.
+   */
+  private _rawCellsOf(cells: WidecolumnCells): Map<string, Map<string, Uint8Array>> {
     const raw = new Map<string, Map<string, Uint8Array>>();
     for (const [family, qualifiers] of Object.entries(cells)) {
       this._checkFamily(family);
@@ -587,15 +623,117 @@ export abstract class WidecolumnBase<
         raw.set(family, values);
       }
     }
-    const native = this.getOpenNative('put');
-    if (raw.size === 0) {
-      return;
+    return raw;
+  }
+
+  /**
+   * Writes cells into a row only while one cell holds a value (or is missing), atomically: two
+   * callers that read the same value never both write. For locks, leases and counters across
+   * processes (`@leyyo/widecolumn-migrate`): Cassandra's lightweight transactions, HBase's
+   * check-and-put, Bigtable's `checkAndMutateRow`, an `If-Match` ETag on Azure Tables. A check of
+   * a missing cell writes that cell (it is among `cells`): taking a lease, a slot, a first value.
+   * @returns Whether the cells were written; `false` when the cell held something else.
+   * @throws {DeveloperError} `leyyo.widecolumn.invalid-table`, `leyyo.widecolumn.invalid-key`,
+   * `leyyo.widecolumn.invalid-family`, `leyyo.widecolumn.invalid-qualifier`,
+   * `leyyo.widecolumn.invalid-check`.
+   * @throws {WidecolumnUnavailableError} when the connection is not open, and the other error
+   * classes, mapped from the library's error.
+   */
+  putIf(
+    table: string,
+    key: string,
+    check: WidecolumnCheck,
+    cells: WidecolumnCells,
+  ): Promise<boolean> {
+    return this.measure('put-if', async () => {
+      this._checkTable(table);
+      this._checkKey(key);
+      const condition = this._checkOf(check);
+      const raw = this._rawCellsOf(cells);
+      const native = this.getOpenNative('put-if');
+      if (raw.size === 0) {
+        throw this._invalidCheck('putIf needs cells to write', check.column);
+      }
+      // A missing cell is checked atomically by writing it (HBase and Azure Tables have no other
+      // way): the cell of such a check is among the cells written.
+      if (
+        condition.value === undefined &&
+        raw.get(condition.family)?.has(condition.qualifier) !== true
+      ) {
+        throw this._invalidCheck('putIf on a missing cell writes that cell', check.column);
+      }
+      try {
+        return await this.writeRowIf(native, table, key, condition, raw);
+      } catch (e) {
+        throw this.mapError(e, 'put-if');
+      }
+    });
+  }
+
+  /**
+   * Deletes a row, or the families and columns given, only while one cell holds a value,
+   * atomically, as `putIf` writes.
+   * @returns Whether it was deleted; `false` when the cell held something else.
+   * @throws {DeveloperError} `leyyo.widecolumn.invalid-table`, `leyyo.widecolumn.invalid-key`,
+   * `leyyo.widecolumn.invalid-column`, `leyyo.widecolumn.invalid-check`.
+   * @throws {WidecolumnUnavailableError} when the connection is not open, and the other error
+   * classes, mapped from the library's error.
+   */
+  deleteIf(
+    table: string,
+    key: string,
+    check: WidecolumnCheck,
+    columns?: readonly string[],
+  ): Promise<boolean> {
+    return this.measure('delete-if', async () => {
+      this._checkTable(table);
+      this._checkKey(key);
+      const { family, qualifier, value } = this._checkOf(check);
+      if (value === undefined) {
+        throw this._invalidCheck('deleteIf checks a cell that holds a value', check.column);
+      }
+      const condition = { family, qualifier, value };
+      const parsed = this._columnsOf(columns);
+      const native = this.getOpenNative('delete-if');
+      if (columns !== undefined && parsed.length === 0) {
+        return false;
+      }
+      try {
+        return await this.removeRowIf(native, table, key, condition, parsed);
+      } catch (e) {
+        throw this.mapError(e, 'delete-if');
+      }
+    });
+  }
+
+  /**
+   * The condition of `putIf` and `deleteIf` as bytes.
+   * @throws {DeveloperError} `leyyo.widecolumn.invalid-check`.
+   */
+  private _checkOf(check: WidecolumnCheck): WidecolumnRawCheck {
+    const [column] = this._columnsOf([check.column]);
+    if (column?.qualifier === undefined) {
+      throw this._invalidCheck('A check names one cell: family:qualifier', check.column);
     }
-    try {
-      await this.writeRow(native, table, key, raw);
-    } catch (e) {
-      throw this.mapError(e, 'put');
-    }
+    this._checkFamily(column.family);
+    this._checkQualifier(column.qualifier);
+    const { value } = check;
+    return {
+      family: column.family,
+      qualifier: column.qualifier,
+      value:
+        value === undefined ? undefined : typeof value === 'string' ? encoder.encode(value) : value,
+    };
+  }
+
+  /** The developer error of a wrong check. */
+  private _invalidCheck(message: string, column: string): DeveloperError {
+    return new DeveloperError('leyyo.widecolumn.invalid-check', message, {
+      database: this.name,
+      column,
+      hint: 'A conditional write names one cell (family:qualifier) and the value it must hold, or undefined when it must be missing; putIf writes cells (the cell of a missing check among them), deleteIf checks a cell that holds a value.',
+      fix: "putIf(table, key, { column: 'lease:state', value: undefined }, { lease: { state: 'pod-1' } }) takes a missing lease; deleteIf(table, key, { column: 'lease:state', value: 'pod-1' }) gives it up.",
+    });
   }
 
   /**
@@ -758,6 +896,30 @@ export abstract class WidecolumnBase<
     key: string,
     cells: WidecolumnRawCells,
   ): Promise<void>;
+  /**
+   * Writes the cells of a row together only while the cell of `check` holds its value (or is
+   * missing when the value is `undefined`), atomically; never called with no cells.
+   * @returns Whether it wrote.
+   */
+  protected abstract writeRowIf(
+    native: N,
+    table: string,
+    key: string,
+    check: WidecolumnRawCheck,
+    cells: WidecolumnRawCells,
+  ): Promise<boolean>;
+  /**
+   * Deletes a row, or the given families and columns of it, only while the cell of `check` holds
+   * its value, atomically.
+   * @returns Whether it deleted.
+   */
+  protected abstract removeRowIf(
+    native: N,
+    table: string,
+    key: string,
+    check: WidecolumnRawCheck & { readonly value: Uint8Array },
+    columns: readonly WidecolumnColumn[],
+  ): Promise<boolean>;
   /** Deletes a row, or the given families and columns of it when `columns` is not empty. */
   protected abstract removeRow(
     native: N,

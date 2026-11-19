@@ -10,6 +10,7 @@ import {
   type WidecolumnOptions,
   type WidecolumnRange,
   type WidecolumnRawCells,
+  type WidecolumnRawCheck,
   type WidecolumnRawRow,
 } from '@leyyo/widecolumn';
 
@@ -123,6 +124,50 @@ export class WidecolumnMemory extends WidecolumnBase<MemoryWidecolumnStore> {
     }
     found.rows.set(key, row);
     return Promise.resolve();
+  }
+
+  protected writeRowIf(
+    native: MemoryWidecolumnStore,
+    table: string,
+    key: string,
+    check: WidecolumnRawCheck,
+    cells: WidecolumnRawCells,
+  ): Promise<boolean> {
+    if (!this._holds(native, table, key, check, 'put-if')) {
+      return Promise.resolve(false);
+    }
+    return this.writeRow(native, table, key, cells).then(() => true);
+  }
+
+  protected removeRowIf(
+    native: MemoryWidecolumnStore,
+    table: string,
+    key: string,
+    check: WidecolumnRawCheck,
+    columns: readonly WidecolumnColumn[],
+  ): Promise<boolean> {
+    if (!this._holds(native, table, key, check, 'delete-if')) {
+      return Promise.resolve(false);
+    }
+    return this.removeRow(native, table, key, columns).then(() => true);
+  }
+
+  /** Whether the cell of a check holds its value now (or is missing for `undefined`). */
+  private _holds(
+    native: MemoryWidecolumnStore,
+    table: string,
+    key: string,
+    check: WidecolumnRawCheck,
+    op: string,
+  ): boolean {
+    const now = this._tableOf(native, table, op)
+      .rows.get(key)
+      ?.get(check.family)
+      ?.get(check.qualifier);
+    if (check.value === undefined || now === undefined) {
+      return check.value === now;
+    }
+    return now.length === check.value.length && now.every((b, i) => b === check.value?.[i]);
   }
 
   protected removeRow(

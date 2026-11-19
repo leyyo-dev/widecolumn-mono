@@ -12,6 +12,7 @@ import {
   type WidecolumnErrorClass,
   type WidecolumnRange,
   type WidecolumnRawCells,
+  type WidecolumnRawCheck,
   type WidecolumnRawRow,
   type WidecolumnHook,
   type WidecolumnSettings,
@@ -50,6 +51,18 @@ interface CellEntity {
   readonly rowKey: string;
   readonly value?: Uint8Array;
 }
+
+/** A cell read with its ETag, for a conditional write; `undefined` when it is missing. */
+interface CellRead {
+  readonly etag: string;
+  readonly value: Uint8Array;
+}
+
+/**
+ * The statuses of a guarded action that another writer won: 412 (the ETag changed) and 409 (the
+ * entity was created meanwhile); a 404 of the entity (deleted meanwhile) counts too.
+ */
+const LOST_STATUSES: readonly number[] = [409, 412];
 
 /** The HTTP statuses of the Table service. */
 const STATUSES: Readonly<Record<number, WidecolumnErrorClass>> = {
@@ -194,6 +207,102 @@ export class WidecolumnAzure extends WidecolumnBase<
     await this._submit(table, actions, this._operation());
   }
 
+  protected async writeRowIf(
+    _native: TableServiceClient,
+    table: string,
+    key: string,
+    check: WidecolumnRawCheck,
+    cells: WidecolumnRawCells,
+  ): Promise<boolean> {
+    const partitionKey = this._escape(key);
+    const checkKey = this._rowKeyOf(check.family, check.qualifier);
+    // One deadline over the read and every transaction of the write.
+    const operation = this._operation();
+    const now = await this._cellOf(table, partitionKey, checkKey, operation);
+    if (!this._holds(now, check.value)) {
+      return false;
+    }
+    // The guarded action goes first, so the first transaction decides the winner: an action of
+    // the check's cell with its ETag (or a create when it is missing), then the other cells.
+    const written = cells.get(check.family)?.get(check.qualifier);
+    const actions: TransactionAction[] = [];
+    if (written !== undefined) {
+      const entity = { partitionKey, rowKey: checkKey, value: Uint8Array.from(written) };
+      actions.push(
+        now === undefined ? ['create', entity] : ['update', entity, 'Replace', { etag: now.etag }],
+      );
+    } else if (now !== undefined) {
+      // A merge of no properties leaves the cell as it is and changes its ETag.
+      actions.push(['update', { partitionKey, rowKey: checkKey }, 'Merge', { etag: now.etag }]);
+    }
+    // A missing cell that is not written has no entity to guard: the read above is the check,
+    // so a writer of that cell in between is not seen (the gap of this driver).
+    for (const [family, values] of cells) {
+      for (const [qualifier, value] of values) {
+        const rowKey = this._rowKeyOf(family, qualifier);
+        if (rowKey !== checkKey) {
+          actions.push([
+            'upsert',
+            { partitionKey, rowKey, value: Uint8Array.from(value) },
+            'Replace',
+          ]);
+        }
+      }
+    }
+    return this._submitGuarded(table, actions, operation);
+  }
+
+  protected async removeRowIf(
+    _native: TableServiceClient,
+    table: string,
+    key: string,
+    check: WidecolumnRawCheck & { readonly value: Uint8Array },
+    columns: readonly WidecolumnColumn[],
+  ): Promise<boolean> {
+    const partitionKey = this._escape(key);
+    const checkKey = this._rowKeyOf(check.family, check.qualifier);
+    const operation = this._operation();
+    const now = await this._cellOf(table, partitionKey, checkKey, operation);
+    if (now === undefined || !this._holds(now, check.value)) {
+      return false;
+    }
+    const filter = this._and(odata`PartitionKey eq ${partitionKey}`, this._filterOf(columns));
+    const deleted: string[] = [];
+    const entities = this._client(table).listEntities<CellEntity>({
+      queryOptions: { filter, select: ['RowKey'] },
+      ...operation,
+    });
+    for await (const entity of entities) {
+      deleted.push(entity.rowKey);
+    }
+    const deletes = deleted
+      .filter((k) => k !== checkKey)
+      .map((rowKey): TransactionAction => ['delete', { partitionKey, rowKey }]);
+    if (deleted.includes(checkKey)) {
+      // A delete in a transaction takes no ETag: the cell of the check is deleted alone, with
+      // its ETag, and decides the winner; the other cells follow.
+      try {
+        await this._client(table).deleteEntity(partitionKey, checkKey, {
+          etag: now.etag,
+          ...operation,
+        });
+      } catch (e) {
+        if (this._isLost(e)) {
+          return false;
+        }
+        throw e;
+      }
+      await this._submit(table, deletes, operation);
+      return true;
+    }
+    // The cell of the check stays: a merge of no properties with its ETag guards the deletes.
+    return this._submitGuarded(
+      table,
+      [['update', { partitionKey, rowKey: checkKey }, 'Merge', { etag: now.etag }], ...deletes],
+      operation,
+    );
+  }
+
   protected async removeRow(
     _native: TableServiceClient,
     table: string,
@@ -287,6 +396,84 @@ export class WidecolumnAzure extends WidecolumnBase<
       }
     }
     return client;
+  }
+
+  /**
+   * Reads one cell with its ETag; `undefined` when it is missing.
+   * @throws {RestError} of the service, also for a missing table.
+   */
+  private async _cellOf(
+    table: string,
+    partitionKey: string,
+    rowKey: string,
+    operation: { abortSignal?: AbortSignal },
+  ): Promise<CellRead | undefined> {
+    try {
+      const entity = await this._client(table).getEntity<CellEntity>(partitionKey, rowKey, {
+        queryOptions: { select: ['value'] },
+        ...operation,
+      });
+      return { etag: entity.etag, value: new Uint8Array(entity.value ?? []) };
+    } catch (e) {
+      if (e instanceof RestError && e.statusCode === 404 && this._isEntityMissing(e)) {
+        return undefined;
+      }
+      throw e;
+    }
+  }
+
+  /** Whether a cell read holds the bytes of a check, or is missing for `undefined`. */
+  private _holds(now: CellRead | undefined, value: Uint8Array | undefined): boolean {
+    if (now === undefined || value === undefined) {
+      return now === undefined && value === undefined;
+    }
+    return now.value.length === value.length && now.value.every((b, i) => b === value[i]);
+  }
+
+  /**
+   * Runs actions whose first one is guarded by an ETag (or is a create): the first transaction
+   * holds it, the others follow it. A failed guard is another writer's win.
+   * @returns Whether the actions ran; `false` when the guard failed.
+   */
+  private async _submitGuarded(
+    table: string,
+    actions: readonly TransactionAction[],
+    operation: { abortSignal?: AbortSignal },
+  ): Promise<boolean> {
+    const [first, ...rest] = this._batchesOf(actions);
+    if (first === undefined) {
+      return true;
+    }
+    const client = this._client(table);
+    try {
+      await client.submitTransaction(first, operation);
+    } catch (e) {
+      if (this._isLost(e)) {
+        return false;
+      }
+      throw e;
+    }
+    for (const batch of rest) {
+      await client.submitTransaction(batch, operation);
+    }
+    return true;
+  }
+
+  /** Whether an error of a guarded action means another writer won. */
+  private _isLost(e: unknown): boolean {
+    if (!(e instanceof RestError) || e.statusCode === undefined) {
+      return false;
+    }
+    return (
+      LOST_STATUSES.includes(e.statusCode) || (e.statusCode === 404 && this._isEntityMissing(e))
+    );
+  }
+
+  /** Whether a 404 is about an entity (`ResourceNotFound`), not about the table (`TableNotFound`). */
+  private _isEntityMissing(e: RestError): boolean {
+    const details = e.details as { errorCode?: unknown } | undefined;
+    const code = typeof details?.errorCode === 'string' ? details.errorCode : e.code;
+    return code === undefined ? !e.message.includes('TableNotFound') : code === 'ResourceNotFound';
   }
 
   /**

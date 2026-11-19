@@ -10,6 +10,7 @@ import {
   type WidecolumnColumn,
   type WidecolumnErrorClass,
   type WidecolumnRawCells,
+  type WidecolumnRawCheck,
   type WidecolumnRawRow,
   type WidecolumnHook,
   type WidecolumnSettings,
@@ -322,6 +323,85 @@ export class WidecolumnCassandra extends WidecolumnBase<Client, WidecolumnCassan
         : { query: `${from} AND family = ? AND qualifier = ?`, params: [key, family, qualifier] },
     );
     await native.batch(queries, { ...this._query, logged: false });
+  }
+
+  protected async writeRowIf(
+    native: Client,
+    table: string,
+    key: string,
+    check: WidecolumnRawCheck,
+    cells: WidecolumnRawCells,
+  ): Promise<boolean> {
+    const name = this._quote(table);
+    const where = 'WHERE key = ? AND family = ? AND qualifier = ?';
+    const written = cells.get(check.family)?.get(check.qualifier);
+    // A lightweight transaction on the cell of the check: a missing cell is `value = null` (a
+    // cell it does not write gets null, which leaves it missing), a value is compared as bytes.
+    const condition =
+      check.value === undefined
+        ? {
+            query: `UPDATE ${name} SET value = ? ${where} IF value = null`,
+            params: [
+              written === undefined ? null : Buffer.from(written),
+              key,
+              check.family,
+              check.qualifier,
+            ],
+          }
+        : {
+            query: `UPDATE ${name} SET value = ? ${where} IF value = ?`,
+            params: [
+              Buffer.from(written ?? check.value),
+              key,
+              check.family,
+              check.qualifier,
+              Buffer.from(check.value),
+            ],
+          };
+    const insert = `INSERT INTO ${name} (key, family, qualifier, value) VALUES (?, ?, ?, ?)`;
+    const queries = [condition];
+    for (const [family, values] of cells) {
+      for (const [qualifier, value] of values) {
+        if (family !== check.family || qualifier !== check.qualifier) {
+          queries.push({ query: insert, params: [key, family, qualifier, Buffer.from(value)] });
+        }
+      }
+    }
+    // One partition: a conditional batch applies all of it or none, by the condition.
+    const result = await native.batch(queries, { ...this._query, prepare: true });
+    return result.wasApplied();
+  }
+
+  protected async removeRowIf(
+    native: Client,
+    table: string,
+    key: string,
+    check: WidecolumnRawCheck & { readonly value: Uint8Array },
+    columns: readonly WidecolumnColumn[],
+  ): Promise<boolean> {
+    const from = `DELETE FROM ${this._quote(table)} WHERE key = ?`;
+    const queries: { query: string; params: unknown[] }[] = [
+      {
+        query: `${from} AND family = ? AND qualifier = ? IF value = ?`,
+        params: [key, check.family, check.qualifier, Buffer.from(check.value)],
+      },
+    ];
+    if (columns.length === 0) {
+      queries.push({ query: from, params: [key] });
+    } else {
+      for (const { family, qualifier } of columns) {
+        queries.push(
+          qualifier === undefined
+            ? { query: `${from} AND family = ?`, params: [key, family] }
+            : {
+                query: `${from} AND family = ? AND qualifier = ?`,
+                params: [key, family, qualifier],
+              },
+        );
+      }
+    }
+    const result = await native.batch(queries, { ...this._query, prepare: true });
+    return result.wasApplied();
   }
 
   protected scanRows(): Promise<WidecolumnRawRow[]> {

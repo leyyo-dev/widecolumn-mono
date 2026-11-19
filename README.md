@@ -41,6 +41,7 @@ out as the same error classes. Each workspace versions on its own.
 | bigtable  | `workspaces/bigtable`  | `@leyyo/widecolumn-bigtable`  | Google Cloud Bigtable on @google-cloud/bigtable                      |
 | hbase     | `workspaces/hbase`     | `@leyyo/widecolumn-hbase`     | Apache HBase over its REST server through @leyyo/http                |
 | azure     | `workspaces/azure`     | `@leyyo/widecolumn-azure`     | Azure Table Storage and Cosmos DB for Table on @azure/data-tables    |
+| migrate   | `workspaces/migrate`   | `@leyyo/widecolumn-migrate`   | migrations and seeds of the connections, on `@leyyo/migrate`         |
 
 The drivers are in `workspaces.md`, the design in `docs/design.md`, the later phases in
 `docs/todo.md`.

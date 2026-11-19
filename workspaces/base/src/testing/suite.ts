@@ -276,4 +276,94 @@ export function widecolumnSuite(file: number, target: WidecolumnSuiteTarget): vo
       },
     );
   });
+
+  describe(`[${n}.8] conditional writes`, () => {
+    // The lease of a migration run of Velo's catalog: one cell that names its holder.
+    const lease = (holder: string | undefined): { column: string; value: string | undefined } => ({
+      column: 'profile:holder',
+      value: holder,
+    });
+
+    test('8.1')(
+      `[${n}.8.1] putIf on a missing cell writes once; a second taker is refused`,
+      async () => {
+        assert.equal(
+          await db.putIf(table, 'lease-1', lease(undefined), {
+            profile: { holder: 'pod-a' },
+            stats: { until: '100' },
+          }),
+          true,
+        );
+        assert.equal(
+          await db.putIf(table, 'lease-1', lease(undefined), { profile: { holder: 'pod-b' } }),
+          false,
+        );
+        testMatch.same(await db.find(table, 'lease-1'), {
+          key: 'lease-1',
+          cells: { profile: { holder: 'pod-a' }, stats: { until: '100' } },
+        });
+      },
+    );
+
+    test('8.2')(`[${n}.8.2] putIf on the value read writes; a stale value is refused`, async () => {
+      await db.put(table, 'lease-2', { profile: { holder: 'pod-a' }, stats: { until: '100' } });
+      assert.equal(
+        await db.putIf(table, 'lease-2', lease('pod-a'), { profile: { holder: 'pod-b' } }),
+        true,
+      );
+      assert.equal(
+        await db.putIf(table, 'lease-2', lease('pod-a'), { profile: { holder: 'pod-c' } }),
+        false,
+      );
+      testMatch.same(await db.find(table, 'lease-2'), {
+        key: 'lease-2',
+        cells: { profile: { holder: 'pod-b' }, stats: { until: '100' } },
+      });
+    });
+
+    test('8.3')(`[${n}.8.3] deleteIf deletes only while the cell holds the value`, async () => {
+      await db.put(table, 'lease-3', { profile: { holder: 'pod-a' } });
+      assert.equal(await db.deleteIf(table, 'lease-3', lease('pod-b')), false);
+      assert.notEqual(await db.find(table, 'lease-3'), undefined);
+      assert.equal(await db.deleteIf(table, 'lease-3', lease('pod-a')), true);
+      assert.equal(await db.find(table, 'lease-3'), undefined);
+    });
+
+    test('8.4')(`[${n}.8.4] of many takers at once, one wins`, async () => {
+      const won = await Promise.all(
+        ['pod-a', 'pod-b', 'pod-c', 'pod-d'].map((holder) =>
+          db.putIf(table, 'lease-4', lease(undefined), { profile: { holder } }),
+        ),
+      );
+      assert.equal(won.filter((w) => w).length, 1);
+    });
+
+    test('8.5')(
+      `[${n}.8.5] a check of a family, deleteIf on a missing cell, or putIf on a missing cell it does not write is a developer error`,
+      async () => {
+        const codeOf = async (work: Promise<unknown>): Promise<unknown> => {
+          try {
+            await work;
+            return undefined;
+          } catch (e) {
+            return e instanceof DeveloperError ? e.code : e;
+          }
+        };
+        assert.equal(
+          await codeOf(
+            db.putIf(table, 'x', { column: 'profile', value: undefined }, { profile: { a: '1' } }),
+          ),
+          'leyyo.widecolumn.invalid-check',
+        );
+        assert.equal(
+          await codeOf(db.deleteIf(table, 'x', lease(undefined))),
+          'leyyo.widecolumn.invalid-check',
+        );
+        assert.equal(
+          await codeOf(db.putIf(table, 'x', lease(undefined), { stats: { until: '1' } })),
+          'leyyo.widecolumn.invalid-check',
+        );
+      },
+    );
+  });
 }

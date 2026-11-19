@@ -1,4 +1,4 @@
-import { BaseError, type HookSet } from '@leyyo/core';
+import { BaseError, DeveloperError, type HookSet } from '@leyyo/core';
 import {
   WidecolumnAuthenticationError,
   WidecolumnBase,
@@ -12,6 +12,7 @@ import {
   type WidecolumnErrorClass,
   type WidecolumnRange,
   type WidecolumnRawCells,
+  type WidecolumnRawCheck,
   type WidecolumnRawRow,
   type WidecolumnHook,
   type WidecolumnSettings,
@@ -48,6 +49,14 @@ interface HbaseCellSet {
   readonly Row?: readonly HbaseRow[];
 }
 
+/** The schema of a table in the REST server's JSON. */
+interface HbaseSchema {
+  readonly ColumnSchema?: readonly { readonly name: string }[];
+}
+
+/** The status of the REST server when the check of a check-and-put or check-and-delete failed. */
+const NOT_MODIFIED = 304;
+
 /** HTTP statuses of the REST server. */
 const STATUSES: Readonly<Record<number, WidecolumnErrorClass>> = {
   400: WidecolumnQueryError,
@@ -83,7 +92,11 @@ const JSON_HEADERS = { Accept: 'application/json', 'Content-Type': 'application/
  * `WidecolumnHbase.create().configure(WIDECOLUMN_HBASE_CONFIG).attach()` reads `WIDECOLUMN_HBASE_*`,
  * `.configure({ url })` takes the options. The application attaches an
  * http-client provider (`@leyyo/http-axios`). Families keep one version of a cell (the schema of
- * `createTable`); a `put` is one atomic mutation of the row.
+ * `createTable`); a `put` is one atomic mutation of the row. `putIf` and `deleteIf` are the REST
+ * server's check-and-put and check-and-delete (`PUT /<table>/<row>?check=put|delete`, the last cell
+ * of the cell set is the cell to compare), atomic on the region server. A cell that must be missing
+ * is checked with an empty value, which HBase reads as "missing or empty": a cell that holds empty
+ * bytes counts as missing too.
  */
 export class WidecolumnHbase extends WidecolumnBase<
   HttpClient,
@@ -188,16 +201,65 @@ export class WidecolumnHbase extends WidecolumnBase<
     key: string,
     cells: WidecolumnRawCells,
   ): Promise<void> {
-    const cell: HbaseCell[] = [];
-    for (const [family, values] of cells) {
-      for (const [qualifier, value] of values) {
-        cell.push({ column: this._base64(`${family}:${qualifier}`), $: this._base64(value) });
-      }
-    }
-    const body: HbaseCellSet = { Row: [{ key: this._base64(key), Cell: cell }] };
+    const body: HbaseCellSet = { Row: [{ key: this._base64(key), Cell: this._cellsOf(cells) }] };
     await native.put(`${this._table(table)}/${this._segment(key)}`, body, {
       headers: JSON_HEADERS,
     });
+  }
+
+  /**
+   * Check-and-put of the REST server: the cells to write, then the cell to compare as the last one.
+   * The server writes only when the check cell is among the cells written; when it is not, a check
+   * of a value writes that value back (no change), while a check of a missing cell can't be sent.
+   * @throws {DeveloperError} `leyyo.widecolumn.invalid-check` when the cell must be missing and the
+   * cells don't write it.
+   */
+  protected async writeRowIf(
+    native: HttpClient,
+    table: string,
+    key: string,
+    check: WidecolumnRawCheck,
+    cells: WidecolumnRawCells,
+  ): Promise<boolean> {
+    const { family, qualifier, value } = check;
+    const cell = this._cellsOf(cells);
+    if (!cells.get(family)?.has(qualifier)) {
+      if (value === undefined) {
+        throw new DeveloperError(
+          'leyyo.widecolumn.invalid-check',
+          'HBase checks a missing cell only when putIf writes that cell',
+          {
+            database: this.name,
+            column: `${family}:${qualifier}`,
+            hint: "The check-and-put of the HBase REST server needs the checked cell among the cells it writes; a cell that must be missing can't be written back unchanged.",
+            fix: "putIf(table, key, { column: 'lease:state', value: undefined }, { lease: { state: 'pod-1' } }) writes the cell it checks.",
+          },
+        );
+      }
+      cell.push(this._cellOf(family, qualifier, value));
+    }
+    cell.push(this._cellOf(family, qualifier, value ?? new Uint8Array()));
+    return this._checked(native, table, key, 'put', cell);
+  }
+
+  /**
+   * Check-and-delete of the REST server: the families and columns to delete, then the cell to
+   * compare as the last one. A whole row is deleted as all the families of its table.
+   */
+  protected async removeRowIf(
+    native: HttpClient,
+    table: string,
+    key: string,
+    check: WidecolumnRawCheck & { readonly value: Uint8Array },
+    columns: readonly WidecolumnColumn[],
+  ): Promise<boolean> {
+    const targets =
+      columns.length > 0
+        ? columns.map((c) => (c.qualifier === undefined ? c.family : `${c.family}:${c.qualifier}`))
+        : await this._familiesOf(native, table);
+    const cell: HbaseCell[] = targets.map((column) => ({ column: this._base64(column), $: '' }));
+    cell.push(this._cellOf(check.family, check.qualifier, check.value));
+    return this._checked(native, table, key, 'delete', cell);
   }
 
   protected async removeRow(
@@ -280,6 +342,46 @@ export class WidecolumnHbase extends WidecolumnBase<
     }
     // Any other error status of the server is a failure of the database.
     return STATUSES[status] ?? WidecolumnDatabaseError;
+  }
+
+  /** Sends a check-and-put or check-and-delete; whether the check held (304 when it did not). */
+  private async _checked(
+    native: HttpClient,
+    table: string,
+    key: string,
+    check: 'put' | 'delete',
+    cell: readonly HbaseCell[],
+  ): Promise<boolean> {
+    const body: HbaseCellSet = { Row: [{ key: this._base64(key), Cell: cell }] };
+    const response = await native.put(`${this._table(table)}/${this._segment(key)}`, body, {
+      headers: JSON_HEADERS,
+      query: { check },
+    });
+    return response.status !== NOT_MODIFIED;
+  }
+
+  /** The families of a table, from its schema. */
+  private async _familiesOf(native: HttpClient, table: string): Promise<string[]> {
+    const response = await native.get<HbaseSchema | undefined>(`${this._table(table)}/schema`, {
+      headers: JSON_HEADERS,
+    });
+    return (response.body?.ColumnSchema ?? []).map((c) => c.name);
+  }
+
+  /** The cells of a row as the REST server's JSON. */
+  private _cellsOf(cells: WidecolumnRawCells): HbaseCell[] {
+    const cell: HbaseCell[] = [];
+    for (const [family, values] of cells) {
+      for (const [qualifier, value] of values) {
+        cell.push(this._cellOf(family, qualifier, value));
+      }
+    }
+    return cell;
+  }
+
+  /** One cell as the REST server's JSON. */
+  private _cellOf(family: string, qualifier: string, value: Uint8Array): HbaseCell {
+    return { column: this._base64(`${family}:${qualifier}`), $: this._base64(value) };
   }
 
   /** Whether a table exists. */

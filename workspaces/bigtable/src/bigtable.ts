@@ -11,6 +11,7 @@ import {
   type WidecolumnErrorClass,
   type WidecolumnRange,
   type WidecolumnRawCells,
+  type WidecolumnRawCheck,
   type WidecolumnRawRow,
   type WidecolumnHook,
   type WidecolumnSettings,
@@ -181,14 +182,56 @@ export class WidecolumnBigtable extends WidecolumnBase<Instance, WidecolumnBigta
     key: string,
     cells: WidecolumnRawCells,
   ): Promise<void> {
-    const data: Record<string, Record<string, Buffer>> = {};
-    for (const [family, values] of cells) {
-      data[family] = {};
-      for (const [qualifier, value] of values) {
-        data[family][qualifier] = Buffer.from(value);
-      }
+    await native
+      .table(table)
+      .mutate({ key, data: this._dataOf(cells), method: 'insert' }, this._gaxOption());
+  }
+
+  protected async writeRowIf(
+    native: Instance,
+    table: string,
+    key: string,
+    check: WidecolumnRawCheck,
+    cells: WidecolumnRawCells,
+  ): Promise<boolean> {
+    const insert = { method: 'insert', data: this._dataOf(cells) };
+    const row = native.table(table).row(key);
+    if (check.value === undefined) {
+      // The predicate matches when the cell exists; the cells go in only when it does not.
+      const [matched] = await row.filter(this._checkFilterOf(check), {
+        onNoMatch: [insert],
+        ...this._gaxOption(),
+      });
+      return matched !== true;
     }
-    await native.table(table).mutate({ key, data, method: 'insert' }, this._gaxOption());
+    const [matched] = await row.filter(this._checkFilterOf(check), {
+      onMatch: [insert],
+      ...this._gaxOption(),
+    });
+    return matched === true;
+  }
+
+  protected async removeRowIf(
+    native: Instance,
+    table: string,
+    key: string,
+    check: WidecolumnRawCheck & { readonly value: Uint8Array },
+    columns: readonly WidecolumnColumn[],
+  ): Promise<boolean> {
+    const remove =
+      columns.length === 0
+        ? { method: 'delete' }
+        : {
+            method: 'delete',
+            data: columns.map((c) =>
+              c.qualifier === undefined ? c.family : `${c.family}:${c.qualifier}`,
+            ),
+          };
+    const [matched] = await native
+      .table(table)
+      .row(key)
+      .filter(this._checkFilterOf(check), { onMatch: [remove], ...this._gaxOption() });
+    return matched === true;
   }
 
   protected async removeRow(
@@ -261,6 +304,34 @@ export class WidecolumnBigtable extends WidecolumnBase<Instance, WidecolumnBigta
     return each.length === 1 && first !== undefined
       ? [...first, latest]
       : [{ interleave: each }, latest];
+  }
+
+  /** The cells of a write in the form of the library's mutations. */
+  private _dataOf(cells: WidecolumnRawCells): Record<string, Record<string, Buffer>> {
+    const data: Record<string, Record<string, Buffer>> = {};
+    for (const [family, values] of cells) {
+      data[family] = {};
+      for (const [qualifier, value] of values) {
+        data[family][qualifier] = Buffer.from(value);
+      }
+    }
+    return data;
+  }
+
+  /**
+   * The predicate of a conditional write: the latest cell of the checked column, and its value when
+   * the check has one. The library escapes a `Buffer` value into an RE2 pattern of its bytes, and
+   * Bigtable matches a value pattern against the whole value.
+   */
+  private _checkFilterOf(check: WidecolumnRawCheck): Filter {
+    const cell: Filter[] = [
+      { family: `^${this._literal(check.family)}$` },
+      { column: `^${this._literal(check.qualifier)}$` },
+      { column: { cellLimit: 1 } },
+    ];
+    return check.value === undefined
+      ? cell
+      : [...cell, { value: { value: Buffer.from(check.value) } }];
   }
 
   /** A name as an RE2 pattern that matches only itself. */

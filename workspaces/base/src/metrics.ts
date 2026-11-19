@@ -8,6 +8,8 @@ export type WidecolumnOperation =
   | 'find'
   | 'put'
   | 'delete'
+  | 'put-if'
+  | 'delete-if'
   | 'scan'
   | 'ping'
   | 'execute';

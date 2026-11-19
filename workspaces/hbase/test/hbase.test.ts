@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { config, envSource, provider, registry, Sealed } from '@leyyo/core';
+import { config, DeveloperError, envSource, provider, registry, Sealed } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   WidecolumnAuthenticationError,
@@ -136,6 +136,84 @@ describe.skipIf(url !== undefined)('[3] HBase on a fake REST server', () => {
         .attach();
       assert.ok(db.mapError(new HttpClientTimeoutError()) instanceof WidecolumnTimeoutError);
       assert.ok(db.mapError(new HttpClientNetworkError()) instanceof WidecolumnUnavailableError);
+    });
+
+    test('[3.7.5] putIf and deleteIf send check-and-put and check-and-delete, the check cell last', async () => {
+      const db = WidecolumnHbase.create('checks').configure({ url: 'http://hbase:8080' }).attach();
+      await db.connect();
+      await db.createTable('locks', ['lease', 'meta']);
+      const b64 = (text: string): string => Buffer.from(text).toString('base64');
+      const bodyOf = (): unknown => JSON.parse(new TextDecoder().decode(server.sent.at(-1)?.body));
+      // A missing cell is checked with an empty value.
+      assert.equal(
+        await db.putIf(
+          'locks',
+          'job',
+          { column: 'lease:holder', value: undefined },
+          { lease: { holder: 'pod-a' } },
+        ),
+        true,
+      );
+      assert.equal(server.sent.at(-1)?.url, 'http://hbase:8080/locks/job?check=put');
+      testMatch.same(bodyOf(), {
+        Row: [
+          {
+            key: b64('job'),
+            Cell: [
+              { column: b64('lease:holder'), $: b64('pod-a') },
+              { column: b64('lease:holder'), $: '' },
+            ],
+          },
+        ],
+      });
+      // A check of a value the cells don't write writes that value back.
+      assert.equal(
+        await db.putIf(
+          'locks',
+          'job',
+          { column: 'lease:holder', value: 'pod-a' },
+          { meta: { at: '1' } },
+        ),
+        true,
+      );
+      testMatch.same(await db.find('locks', 'job'), {
+        key: 'job',
+        cells: { lease: { holder: 'pod-a' }, meta: { at: '1' } },
+      });
+      // A whole row is deleted as all its families.
+      assert.equal(
+        await db.deleteIf('locks', 'job', { column: 'lease:holder', value: 'pod-a' }),
+        true,
+      );
+      assert.equal(server.sent.at(-1)?.url, 'http://hbase:8080/locks/job?check=delete');
+      testMatch.same(bodyOf(), {
+        Row: [
+          {
+            key: b64('job'),
+            Cell: [
+              { column: b64('lease'), $: '' },
+              { column: b64('meta'), $: '' },
+              { column: b64('lease:holder'), $: b64('pod-a') },
+            ],
+          },
+        ],
+      });
+      assert.equal(await db.find('locks', 'job'), undefined);
+    });
+
+    test('[3.7.6] a missing cell that putIf does not write is a developer error', async () => {
+      const db = WidecolumnHbase.create('missing').configure({ url: 'http://hbase:8080' }).attach();
+      await db.connect();
+      await db.createTable('locks', ['lease', 'meta']);
+      await assert.rejects(
+        db.putIf(
+          'locks',
+          'job',
+          { column: 'lease:holder', value: undefined },
+          { meta: { at: '1' } },
+        ),
+        (e: unknown) => e instanceof DeveloperError && e.code === 'leyyo.widecolumn.invalid-check',
+      );
     });
   });
 });

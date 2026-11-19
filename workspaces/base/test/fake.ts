@@ -12,6 +12,7 @@ import {
   type WidecolumnHook,
   type WidecolumnRange,
   type WidecolumnRawCells,
+  type WidecolumnRawCheck,
   type WidecolumnRawRow,
   type WidecolumnOptions,
   type WidecolumnSettings,
@@ -24,6 +25,20 @@ type FakeCall =
   | { op: 'readRow'; table: string; key: string; columns: readonly WidecolumnColumn[] }
   | { op: 'writeRow'; table: string; key: string; cells: WidecolumnRawCells }
   | { op: 'removeRow'; table: string; key: string; columns: readonly WidecolumnColumn[] }
+  | {
+      op: 'writeRowIf';
+      table: string;
+      key: string;
+      check: WidecolumnRawCheck;
+      cells: WidecolumnRawCells;
+    }
+  | {
+      op: 'removeRowIf';
+      table: string;
+      key: string;
+      check: WidecolumnRawCheck;
+      columns: readonly WidecolumnColumn[];
+    }
   | { op: 'scanRows'; table: string; range: WidecolumnRange }
   | { op: 'check' };
 
@@ -166,6 +181,28 @@ export class FakeDatabase extends WidecolumnBase<FakeClient> {
   ): Promise<void> {
     native.calls.push({ op: 'removeRow', table, key, columns });
     await this._next(native);
+  }
+
+  protected async writeRowIf(
+    native: FakeClient,
+    table: string,
+    key: string,
+    check: WidecolumnRawCheck,
+    cells: WidecolumnRawCells,
+  ): Promise<boolean> {
+    native.calls.push({ op: 'writeRowIf', table, key, check, cells });
+    return (await this._next(native)) !== false;
+  }
+
+  protected async removeRowIf(
+    native: FakeClient,
+    table: string,
+    key: string,
+    check: WidecolumnRawCheck,
+    columns: readonly WidecolumnColumn[],
+  ): Promise<boolean> {
+    native.calls.push({ op: 'removeRowIf', table, key, check, columns });
+    return (await this._next(native)) !== false;
   }
 
   protected async scanRows(

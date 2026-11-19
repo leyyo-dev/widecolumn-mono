@@ -82,6 +82,10 @@ export class FakeHbaseServer extends HttpClientProvider<undefined> {
     if (request.method === 'GET') {
       return this._get(table, key, columns);
     }
+    const check = url.searchParams.get('check');
+    if (request.method === 'PUT' && check !== null) {
+      return this._checkAnd(table, key, check, request.body);
+    }
     if (request.method === 'PUT') {
       return this._put(table, request.body);
     }
@@ -139,6 +143,63 @@ export class FakeHbaseServer extends HttpClientProvider<undefined> {
         stored.set(this._text64(cell.column), Buffer.from(cell.$, 'base64'));
       }
       table.rows.set(key, stored);
+    }
+    return this._text(200, '');
+  }
+
+  /**
+   * Check-and-put and check-and-delete as HBase's REST server does them: one row, the last cell is
+   * the cell to compare (an empty value matches a missing or empty cell); 304 when it differs.
+   */
+  private _checkAnd(
+    table: FakeTable,
+    key: string,
+    check: string,
+    body: Uint8Array | undefined,
+  ): HttpClientReply {
+    const cellSet = JSON.parse(decoder.decode(body)) as CellSet;
+    const cells = cellSet.Row?.[0]?.Cell ?? [];
+    const last = cells.at(-1);
+    if (cellSet.Row?.length !== 1 || last === undefined) {
+      return this._text(400, 'Bad request: Number of rows specified is not 1.');
+    }
+    const column = this._text64(last.column);
+    if (!column.includes(':')) {
+      return this._text(400, 'Bad request: Column incorrectly specified.');
+    }
+    const rest = cells.slice(0, -1);
+    if (check === 'put') {
+      if (rest.length === 0 || !rest.some((c) => c.column === last.column)) {
+        return this._text(400, 'Bad request: The column to put and check do not match.');
+      }
+    } else if (check !== 'delete') {
+      return this._text(400, 'Bad request: Invalid check value');
+    }
+    const now = table.rows.get(key)?.get(column);
+    const expected = Buffer.from(last.$, 'base64');
+    const holds =
+      expected.length === 0
+        ? now === undefined || now.length === 0
+        : now !== undefined && Buffer.compare(Buffer.from(now), expected) === 0;
+    if (!holds) {
+      return this._text(304, check === 'put' ? 'Value not Modified' : ' Delete check failed.');
+    }
+    if (check === 'put') {
+      return this._put(
+        table,
+        encoder.encode(JSON.stringify({ Row: [{ key: this._b64(key), Cell: rest }] })),
+      );
+    }
+    // One cell alone deletes that cell; otherwise the cells before the last are deleted.
+    const targets = rest.length === 0 ? [column] : rest.map((c) => this._text64(c.column));
+    const row = table.rows.get(key);
+    if (row !== undefined) {
+      for (const c of [...row.keys()].filter((c) => this._matches(c, targets))) {
+        row.delete(c);
+      }
+      if (row.size === 0) {
+        table.rows.delete(key);
+      }
     }
     return this._text(200, '');
   }

@@ -60,16 +60,18 @@ defaults (`WIDECOLUMN_LIMIT_DEFAULTS`, `0` turns each off): `timeoutMs` 5 minute
 the most rows one scan reads: a larger `limit` is lowered to it (`g:pag.2.7`), with a warning
 logged once per connection. A connection that fails to close at shutdown is logged as a warning.
 
-| Member                                                     | What it does                                                                                       |
-| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `createTable(table, families)`, `dropTable(table)`         | creates a table when it is missing, drops one when it exists                                       |
-| `put(table, key, cells)`                                   | writes cells (`{ family: { qualifier: value } }`), atomic per row                                  |
-| `find(table, key, { columns?, as? })`                      | the row, or `undefined`; values as text, or bytes with `as: 'bytes'`                               |
-| `delete(table, key, columns?)`                             | the row, or its families (`profile`) and columns (`profile:name`)                                  |
-| `scan(table, { prefix?, start?, end?, limit?, columns? })` | rows in key order, `limit` 100 by default, at most `maxScanRows`; refused where `hasScan` is false |
-| `ping()`                                                   | the health check                                                                                   |
-| `native`, `mapError(e, op?)`                               | the library's client, and its errors mapped to the classes below                                   |
-| `widecolumns.get(name?)`, `widecolumns.get(Class, name?)`  | the connection of a name, typed by its class                                                       |
+| Member                                                     | What it does                                                                                        |
+| ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `createTable(table, families)`, `dropTable(table)`         | creates a table when it is missing, drops one when it exists                                        |
+| `put(table, key, cells)`                                   | writes cells (`{ family: { qualifier: value } }`), atomic per row                                   |
+| `find(table, key, { columns?, as? })`                      | the row, or `undefined`; values as text, or bytes with `as: 'bytes'`                                |
+| `delete(table, key, columns?)`                             | the row, or its families (`profile`) and columns (`profile:name`)                                   |
+| `putIf(table, key, check, cells)`                          | writes the cells only while one cell holds a value (or is missing), atomically; `true` when written |
+| `deleteIf(table, key, check, columns?)`                    | deletes only while one cell holds a value, atomically; `true` when deleted                          |
+| `scan(table, { prefix?, start?, end?, limit?, columns? })` | rows in key order, `limit` 100 by default, at most `maxScanRows`; refused where `hasScan` is false  |
+| `ping()`                                                   | the health check                                                                                    |
+| `native`, `mapError(e, op?)`                               | the library's client, and its errors mapped to the classes below                                    |
+| `widecolumns.get(name?)`, `widecolumns.get(Class, name?)`  | the connection of a name, typed by its class                                                        |
 
 Errors: `WidecolumnUnavailableError` (503: the server cannot be reached, the connection broke),
 `WidecolumnTimeoutError` (504: one operation timed out or was given up), `WidecolumnQuotaError`
@@ -178,6 +180,37 @@ The error classes the package defines.
 | `WidecolumnTimeoutError`        | `GatewayTimeoutError`     | Wide-column database {{database}} did not finish the operation in time ({{op}})       |
 | `WidecolumnUnavailableError`    | `ServiceUnavailableError` | Wide-column database {{database}} is unavailable ({{op}})                             |
 
+## Conditional writes
+
+`putIf` and `deleteIf` take a check of one cell, `{ column: 'family:qualifier', value }`, its value
+now or `undefined` when it must be missing, and write or delete only while it holds, atomically on
+every database: two processes that read the same value never both write. They are for locks,
+leases and first values across processes (the lease of `@leyyo/widecolumn-migrate`).
+
+```ts
+const isMine = await db.putIf(
+  'locks',
+  'nightly-report',
+  { column: 'lock:holder', value: undefined },
+  {
+    lock: { holder: 'pod-7', until: String(Date.now() + 60_000) },
+  },
+);
+```
+
+| Database     | How                                                                                |
+| ------------ | ---------------------------------------------------------------------------------- |
+| Cassandra    | a lightweight transaction (`IF value = ?`, `IF value = null`) in one batch per row |
+| Bigtable     | `checkAndMutateRow`: a filter on the latest cell, mutations on match or no match   |
+| HBase        | the REST server's check-and-put and check-and-delete (a `304` when it differs)     |
+| Azure Tables | the ETag of the checked cell's entity: `If-Match`, or a create for a missing cell  |
+| memory       | in the process                                                                     |
+
+- A check of a missing cell writes that cell (it is among the cells); HBase and Azure Tables can
+  check a missing cell only so (`leyyo.widecolumn.invalid-check` otherwise).
+- On HBase an empty value counts as missing. On Azure Tables a write of more cells than one
+  transaction holds (100) is decided once, but a reader may see it half done.
+
 ## Developer error codes
 
 The codes of the `DeveloperError`s the package throws: a mistake in the code or its setup, never a runtime failure.
@@ -186,6 +219,7 @@ The codes of the `DeveloperError`s the package throws: a mistake in the code or 
 | ------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
 | `leyyo.widecolumn.attached`          | This wide-column setup is already attached; create a new one                                                |
 | `leyyo.widecolumn.duplicate-name`    | A wide-column connection of this name is already attached                                                   |
+| `leyyo.widecolumn.invalid-check`     | A conditional write names one cell (`family:qualifier`); a check of a missing cell writes that cell         |
 | `leyyo.widecolumn.invalid-column`    | A column is a family (`profile`) or a family and a qualifier (`profile:name`)                               |
 | `leyyo.widecolumn.invalid-family`    | A wide-column table needs at least one column family                                                        |
 | `leyyo.widecolumn.invalid-key`       | A row key is not empty                                                                                      |

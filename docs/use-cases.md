@@ -215,3 +215,40 @@ up to `limit` and then starting again, is slow.
 **What is planned.** `findMany(table, keys)` where the database has a multi-get (todo [4]), large
 scans as a stream or page by page (todo [5]) and bulk writes of many rows in one call (todo [6]).
 Today a large range is read in parts, starting each after the last key.
+
+## Locks across processes: `putIf` and `deleteIf` (2026-11-20)
+
+**Situation.** Velo's rental fleet runs its nightly battery report in one of five pods, and the
+migrations of its Cassandra tables in one pod at start. Each needs a lock that two pods never both
+take, on the database the fleet already has.
+
+**In NestJS.** Nothing of its own; a Redis lock (Redlock) beside the database, or the driver's own
+API per database (an LWT in Cassandra, `checkAndMutateRow` in Bigtable), written by hand.
+
+**What Leyyo offers.** `putIf(table, key, check, cells)` and `deleteIf(table, key, check)` on every
+wide column connection: write or delete only while one cell holds a value (or is missing),
+atomically, with each database's own primitive: a lightweight transaction, `checkAndMutateRow`,
+HBase's check-and-put, an Azure ETag.
+
+**What it brings.** One code for a lock on four databases, tested by one shared suite; the lease of
+`@leyyo/widecolumn-migrate` is built on it.
+
+## Migrations and seeds of a wide column database: `@leyyo/widecolumn-migrate` (2026-11-20)
+
+**Situation.** The fleet's ride log lives in Cassandra: a table, a secondary index on the battery
+level, demo rides in the test environment. They must ship with the code and run once.
+
+**In NestJS.** cassandra-migrate or a hand-written runner; for Bigtable and HBase, scripts beside
+the application.
+
+**What Leyyo offers.** `widecolumnMigrations.define(...)` on every database, CQL files on Cassandra
+(`migrations/cassandra/main/V001__rides.cql`, checksummed), the history in a `leyyo_migrations`
+table, one pod at a time through a lease cell, `leyyo migrate widecolumn --cassandra`,
+`WIDECOLUMN_MIGRATE_ON_START` (`leyyo start --migrate`).
+
+**What it brings.** The rules of the SQL and document migrations, one engine (`@leyyo/migrate`);
+tables and Cassandra's indexes and views shipped with the code.
+
+**Why it is shaped this way.** CQL files only on Cassandra and steps in code everywhere (the user,
+2026-11-20): Bigtable, HBase and Azure Tables have no statement language and no secondary indexes.
+The lease needed an atomic conditional write in the base API, so every driver got one natively.
