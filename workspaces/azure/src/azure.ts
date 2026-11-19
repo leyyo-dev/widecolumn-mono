@@ -31,6 +31,8 @@ import {
   type WidecolumnAzureOptions,
 } from './config/azure.config.ts';
 
+const log = logger.named('leyyo.widecolumn.WidecolumnAzure');
+
 /**
  * The setup of `WidecolumnAzure`: `.configure(...)`, `.native(...)` with the client options of
  * `@azure/data-tables` (for Azurite, `allowInsecureConnection: true`), `.attach()`.
@@ -278,12 +280,10 @@ export class WidecolumnAzure extends WidecolumnBase<
       }
       if (!this._tablesCapWarned) {
         this._tablesCapWarned = true;
-        logger
-          .named(this)
-          .warn('More tables than maxTables are used; the oldest client is dropped', {
-            database: this.name,
-            max: given,
-          });
+        log.warn('More tables than maxTables are used; the oldest client is dropped', {
+          database: this.name,
+          max: given,
+        });
       }
     }
     return client;

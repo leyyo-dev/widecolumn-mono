@@ -10,6 +10,8 @@ import {
 import { WidecolumnUnavailableError } from './errors/widecolumn-unavailable.error.ts';
 import { widecolumns, type WidecolumnPoolImpl } from './pool.ts';
 
+const log = logger.named('leyyo.widecolumn.WidecolumnHost');
+
 // The pool with the methods the package uses itself.
 const databasePool = widecolumns as WidecolumnPoolImpl;
 
@@ -53,7 +55,7 @@ export class WidecolumnHost {
     const results = await Promise.allSettled(list.map((d) => d.close()));
     results.forEach((r, index) => {
       if (r.status === 'rejected') {
-        logger.named(this).warn('A wide-column connection failed to close', r.reason, {
+        log.warn('A wide-column connection failed to close', r.reason, {
           database: list[index]?.name,
         });
       }

@@ -4,8 +4,8 @@ import {
   DeveloperError,
   GatewayTimeoutError,
   Injectable,
-  logger,
   TooManyRequestsError,
+  Logger,
 } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
@@ -415,9 +415,9 @@ describe('[3.10] default limits', () => {
     const small = FakeDatabase.create('small').configure({ maxScanRows: 10 }).attach();
     await small.connect();
     const warn = vi.fn();
-    vi.spyOn(logger, 'named').mockReturnValue({ warn } as unknown as ReturnType<
-      typeof logger.named
-    >);
+    vi.spyOn(Logger.prototype as unknown as Record<'warn', unknown>, 'warn', 'get').mockReturnValue(
+      warn,
+    );
     try {
       await small.scan('t', { limit: 11 });
       await small.scan('t', { limit: 12 });
@@ -428,7 +428,7 @@ describe('[3.10] default limits', () => {
     testMatch.same(warn.mock.calls, [
       [
         'A scan limit above maxScanRows was lowered to it',
-        { database: 'small', limit: 11, max: 10 },
+        { database: 'small', driver: 'fake', limit: 11, max: 10 },
       ],
     ]);
     const off = FakeDatabase.create('off').configure({ maxScanRows: 0 }).attach();
@@ -447,9 +447,9 @@ describe('[3.11] host close', () => {
     const broken = new WidecolumnDatabaseError({ database: 'one', op: 'close' });
     vi.spyOn(one, 'close').mockRejectedValue(broken);
     const warn = vi.fn();
-    vi.spyOn(logger, 'named').mockReturnValue({ warn } as unknown as ReturnType<
-      typeof logger.named
-    >);
+    vi.spyOn(Logger.prototype as unknown as Record<'warn', unknown>, 'warn', 'get').mockReturnValue(
+      warn,
+    );
     try {
       await host.close();
     } finally {

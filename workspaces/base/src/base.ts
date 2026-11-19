@@ -17,6 +17,8 @@ import { WidecolumnUnavailableError } from './errors/widecolumn-unavailable.erro
 import { widecolumnHooks, type WidecolumnHook } from './hooks.ts';
 import { widecolumnMetrics, type WidecolumnOperation } from './metrics.ts';
 
+const log = logger.named('leyyo.widecolumn.WidecolumnBase');
+
 /** One of the error classes of the package; a driver maps the errors of its library to them. */
 export type WidecolumnErrorClass =
   | typeof WidecolumnUnavailableError
@@ -313,9 +315,10 @@ export abstract class WidecolumnBase<
   protected warnOverridden(library: object, keys: readonly string[]): void {
     for (const key of keys) {
       if ((library as Record<string, unknown>)[key] !== undefined) {
-        logger
-          .named(this)
-          .warn(`${key} of .native(...) is overridden by the options`, { database: this.name });
+        log.warn(`${key} of .native(...) is overridden by the options`, {
+          database: this.name,
+          driver: this.tech,
+        });
       }
     }
   }
@@ -924,8 +927,9 @@ export abstract class WidecolumnBase<
     const capped = max !== undefined && limit > max ? max : limit;
     if (capped !== limit && !this._scanCapWarned) {
       this._scanCapWarned = true;
-      logger.named(this).warn('A scan limit above maxScanRows was lowered to it', {
+      log.warn('A scan limit above maxScanRows was lowered to it', {
         database: this.name,
+        driver: this.tech,
         limit,
         max,
       });

@@ -41,7 +41,7 @@ export class WidecolumnCassandraSetup extends WidecolumnSetup<
   WidecolumnCassandraNative
 > {}
 
-const log = logger.named('leyyo.widecolumn.cassandra');
+const log = logger.named('leyyo.widecolumn.WidecolumnCassandra');
 
 /**
  * The cells a read of a row asks for at a time (the driver's own default page); a wider row is
