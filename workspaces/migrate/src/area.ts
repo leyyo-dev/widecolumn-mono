@@ -6,7 +6,7 @@ import {
   type MigrateReport,
 } from '@leyyo/migrate';
 import { widecolumns, type WidecolumnBase } from '@leyyo/widecolumn';
-import { WidecolumnMigrateTarget } from './widecolumn-target.ts';
+import { WidecolumnMigrateTarget } from './migrate-target.ts';
 
 const books = createStepBooks<WidecolumnBase>('widecolumn');
 
@@ -32,17 +32,11 @@ export const widecolumnArea: MigrateArea<WidecolumnBase, WidecolumnBase> = {
   area: 'widecolumn',
   migrations: widecolumnMigrations,
   seeds: widecolumnSeeds,
-  /**
-   *
-   */
+  /** The attached connections of the area. */
   connections: () => widecolumns.list(),
-  /**
-   *
-   */
+  /** The target of a connection: its lock, its history and how a step runs. */
   target: (db) => new WidecolumnMigrateTarget(db),
-  /**
-   *
-   */
+  /** The file steps of a connection. */
   files: (kind, db, environment) =>
     // Only Cassandra has a statement language; the other databases take steps in code.
     db.tech === 'cassandra'

@@ -15,4 +15,4 @@ export {
 } from './config.ts';
 export { cqlSplitter, type CqlSplitter } from './cql-splitter.ts';
 export { WidecolumnMigrateHost, WidecolumnSeedHost } from './host.ts';
-export { WIDECOLUMN_MIGRATE_TABLE, WidecolumnMigrateTarget } from './widecolumn-target.ts';
+export { WIDECOLUMN_MIGRATE_TABLE, WidecolumnMigrateTarget } from './migrate-target.ts';

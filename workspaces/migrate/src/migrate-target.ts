@@ -108,9 +108,7 @@ export class WidecolumnMigrateTarget implements MigrateTarget<WidecolumnBase> {
     this.name = _db.name;
   }
 
-  /**
-   *
-   */
+  /** Holds the lock of the connection while `work` runs, with the history created when it is missing. */
   async locked<T>(work: (session: MigrateSession<WidecolumnBase>) => Promise<T>): Promise<T> {
     await this._db.createTable(WIDECOLUMN_MIGRATE_TABLE, ['step', 'lease']);
     return migrateLease.hold(
