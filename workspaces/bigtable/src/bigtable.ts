@@ -1,3 +1,4 @@
+import { closing } from '@leyyo/core';
 import type { HookSet } from '@leyyo/core';
 import {
   WidecolumnAuthenticationError,
@@ -119,7 +120,11 @@ export class WidecolumnBigtable extends WidecolumnBase<Instance, WidecolumnBigta
     try {
       await this.check(instance);
     } catch (e) {
-      await instance.bigtable.close().catch(() => undefined);
+      await closing.quietly(() => instance.bigtable.close(), {
+        area: 'widecolumn',
+        tech: 'bigtable',
+        what: 'bigtable',
+      });
       throw e;
     }
     return instance;

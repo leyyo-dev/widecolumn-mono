@@ -36,7 +36,7 @@ export class WidecolumnHost {
           area: 'widecolumn',
           name: d.name,
           open: () => d.connect(),
-          probe: () => (d.isConnected ? d.ping() : d.connect()),
+          probe: () => connections.probe(d),
           unavailable: () => new WidecolumnUnavailableError({ database: d.name, op: 'down' }),
         }),
       ),

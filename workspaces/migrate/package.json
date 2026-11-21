@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/widecolumn-migrate",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "description": "Migrations and seeds of the wide column databases of @leyyo/widecolumn: steps in code, CQL files on Cassandra, a history table and a lease",
   "keywords": [
     "leyyo",
@@ -58,12 +58,12 @@
   },
   "peerDependencies": {
     "@leyyo/core": "^2.0.47",
-    "@leyyo/migrate": "^2.0.0",
+    "@leyyo/migrate": "^2.0.6",
     "@leyyo/widecolumn": "^2.0.0"
   },
   "devDependencies": {
     "@leyyo/core": "^2.0.47",
-    "@leyyo/migrate": "^2.0.0",
+    "@leyyo/migrate": "^2.0.6",
     "@leyyo/widecolumn": "*",
     "@leyyo/widecolumn-cassandra": "*"
   },
