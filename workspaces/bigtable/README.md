@@ -43,8 +43,12 @@ Applications import the library from here (`bigtable`) and never install it them
 import { WidecolumnBigtable } from '@leyyo/widecolumn-bigtable';
 
 const events = WidecolumnBigtable.create('events')
-  .configure({ projectId: 'velo', instanceId: 'main', appProfileId: 'app' })
-  .native({ keyFilename: '/secrets/sa.json' }) // the client's own options; optional
+  .configure({
+    projectId: 'velo',
+    instanceId: 'main',
+    appProfileId: 'app',
+    impersonateServiceAccount: 'events@velo.iam.gserviceaccount.com', // optional
+  })
   .attach();
 
 await events.put('clicks', 'user-1#2026-11-07', { click: { page: '/home' } });
@@ -53,9 +57,12 @@ await events.scan('clicks', { prefix: 'user-1#', limit: 20 });
 
 The options are the project, the `instanceId`, the app profile and the endpoint (for the emulator,
 `apiEndpoint` is its `host:port`); the config reads `GOOGLE_CLOUD_PROJECT` and
-`BIGTABLE_EMULATOR_HOST` as aliases. How to log in (`credentials`, `keyFilename`) and the other
-client options go to `.native(...)`; without them the client takes Application Default
-Credentials.
+`BIGTABLE_EMULATOR_HOST` as aliases. The credentials are those of `@leyyo/cloud-gcp`:
+`WIDECOLUMN_BIGTABLE_CREDENTIALS_JSON` (a service account key or a Workload Identity Federation
+configuration, secret) and `_IMPERSONATE_SERVICE_ACCOUNT`; without them Application Default
+Credentials, and none on the emulator (`BIGTABLE_EMULATOR_HOST`). A login of `.native(...)`
+(`authClient`, `credentials`, `keyFilename`) wins over them; the other client options go there
+too.
 `createTable` sets one version per family, reads take the latest cell, a `put` is one atomic
 mutation of the row. `timeoutMs` is the gax `timeout` of every call (5 minutes when missing, none with `0`). `native` is the `Instance`.
 
@@ -63,14 +70,16 @@ mutation of the row. `timeoutMs` is the gax `timeout` of every call (5 minutes w
 
 ## Environment variables
 
-| Key                                  | Type                 | Default    | Secret | Aliases                  |
-| ------------------------------------ | -------------------- | ---------- | ------ | ------------------------ |
-| `WIDECOLUMN_BIGTABLE_PROJECT_ID`     | text \| undefined    | (optional) |        | `GOOGLE_CLOUD_PROJECT`   |
-| `WIDECOLUMN_BIGTABLE_INSTANCE_ID`    | text                 | (required) |        |                          |
-| `WIDECOLUMN_BIGTABLE_APP_PROFILE_ID` | text \| undefined    | (optional) |        |                          |
-| `WIDECOLUMN_BIGTABLE_API_ENDPOINT`   | text \| undefined    | (optional) |        | `BIGTABLE_EMULATOR_HOST` |
-| `WIDECOLUMN_BIGTABLE_TIMEOUT_MS`     | integer \| undefined | (optional) |        |                          |
-| `WIDECOLUMN_BIGTABLE_MAX_SCAN_ROWS`  | integer \| undefined | (optional) |        |                          |
+| Key                                               | Type                 | Default    | Secret | Aliases                  |
+| ------------------------------------------------- | -------------------- | ---------- | ------ | ------------------------ |
+| `WIDECOLUMN_BIGTABLE_PROJECT_ID`                  | text \| undefined    | (optional) |        | `GOOGLE_CLOUD_PROJECT`   |
+| `WIDECOLUMN_BIGTABLE_CREDENTIALS_JSON`            | text \| undefined    | (optional) | secret |                          |
+| `WIDECOLUMN_BIGTABLE_IMPERSONATE_SERVICE_ACCOUNT` | text \| undefined    | (optional) |        |                          |
+| `WIDECOLUMN_BIGTABLE_INSTANCE_ID`                 | text                 | (required) |        |                          |
+| `WIDECOLUMN_BIGTABLE_APP_PROFILE_ID`              | text \| undefined    | (optional) |        |                          |
+| `WIDECOLUMN_BIGTABLE_API_ENDPOINT`                | text \| undefined    | (optional) |        | `BIGTABLE_EMULATOR_HOST` |
+| `WIDECOLUMN_BIGTABLE_TIMEOUT_MS`                  | integer \| undefined | (optional) |        |                          |
+| `WIDECOLUMN_BIGTABLE_MAX_SCAN_ROWS`               | integer \| undefined | (optional) |        |                          |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
 

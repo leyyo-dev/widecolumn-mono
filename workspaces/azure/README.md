@@ -40,7 +40,8 @@ install it themselves.
 import { WIDECOLUMN_AZURE_CONFIG, WidecolumnAzure } from '@leyyo/widecolumn-azure';
 
 const carts = WidecolumnAzure.create('carts').configure(WIDECOLUMN_AZURE_CONFIG).attach(); // WIDECOLUMN_AZURE_CARTS_*
-// or .configure({ connectionString }), or .configure({ url: 'https://velo.table.core.windows.net', credential })
+// or .configure({ connectionString }), or .configure({ url: 'https://velo.table.core.windows.net', credential }),
+// or .configure({ url, tenantId, clientId, clientSecret }) for Entra ID (the default chain with url alone)
 
 await carts.put('carts', 'user-1', { items: { 'sku-42': '2' } });
 ```
@@ -53,19 +54,31 @@ characters and `%` are escaped in keys as `%XX`, so a range over them may sort d
 have no families; they are not checked. `timeoutMs` is an abort signal on every call (5 minutes when missing, none with `0`); the transactions of one `put` or `delete` share it. A connection keeps one table client per table, at most `maxTables` (1000 by default, none with `0`); the one used least recently is dropped first. `native` is
 the `TableServiceClient`. For Azurite, pass `.native({ allowInsecureConnection: true })`; `.native(...)` takes the client
 options of `@azure/data-tables`. A credential object only code gives; the config has a connection
-string or a URL with a SAS.
+string, a URL with a SAS, or the URL with the Entra ID fields of `@leyyo/cloud-azure` (a client
+secret, a certificate, a federated token file, a managed identity; `DefaultAzureCredential`
+without them). The order is the credential of the code, the connection string, the SAS, then
+Entra ID; Entra ID options together with one of the others are refused
+(`leyyo.widecolumn.azure.repeated-credential`).
 
 <!-- lists:start -->
 
 ## Environment variables
 
-| Key                                  | Type                 | Default    | Secret | Aliases |
-| ------------------------------------ | -------------------- | ---------- | ------ | ------- |
-| `WIDECOLUMN_AZURE_CONNECTION_STRING` | text \| undefined    | (optional) | secret |         |
-| `WIDECOLUMN_AZURE_URL`               | text \| undefined    | (optional) | secret |         |
-| `WIDECOLUMN_AZURE_TIMEOUT_MS`        | integer \| undefined | (optional) |        |         |
-| `WIDECOLUMN_AZURE_MAX_SCAN_ROWS`     | integer \| undefined | (optional) |        |         |
-| `WIDECOLUMN_AZURE_MAX_TABLES`        | integer \| undefined | (optional) |        |         |
+| Key                                            | Type                 | Default    | Secret | Aliases |
+| ---------------------------------------------- | -------------------- | ---------- | ------ | ------- |
+| `WIDECOLUMN_AZURE_CONNECTION_STRING`           | text \| undefined    | (optional) | secret |         |
+| `WIDECOLUMN_AZURE_URL`                         | text \| undefined    | (optional) | secret |         |
+| `WIDECOLUMN_AZURE_TENANT_ID`                   | text \| undefined    | (optional) |        |         |
+| `WIDECOLUMN_AZURE_CLIENT_ID`                   | text \| undefined    | (optional) |        |         |
+| `WIDECOLUMN_AZURE_CLIENT_SECRET`               | text \| undefined    | (optional) | secret |         |
+| `WIDECOLUMN_AZURE_CLIENT_CERTIFICATE_PATH`     | text \| undefined    | (optional) |        |         |
+| `WIDECOLUMN_AZURE_CLIENT_CERTIFICATE_PASSWORD` | text \| undefined    | (optional) | secret |         |
+| `WIDECOLUMN_AZURE_FEDERATED_TOKEN_FILE`        | text \| undefined    | (optional) |        |         |
+| `WIDECOLUMN_AZURE_MANAGED_IDENTITY_CLIENT_ID`  | text \| undefined    | (optional) |        |         |
+| `WIDECOLUMN_AZURE_AUTHORITY_HOST`              | text \| undefined    | (optional) |        |         |
+| `WIDECOLUMN_AZURE_TIMEOUT_MS`                  | integer \| undefined | (optional) |        |         |
+| `WIDECOLUMN_AZURE_MAX_SCAN_ROWS`               | integer \| undefined | (optional) |        |         |
+| `WIDECOLUMN_AZURE_MAX_TABLES`                  | integer \| undefined | (optional) |        |         |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
 

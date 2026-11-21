@@ -164,7 +164,18 @@ describe('[3.3] sealed fields', () => {
       .decoratorsOf(WidecolumnAzureConfig, { def: registry.get(Sealed) })
       .map((e) => e.member)
       .sort();
-    testMatch.same(sealed, ['connectionString', 'url']);
+    testMatch.same(sealed, [
+      'authorityHost',
+      'clientCertificatePassword',
+      'clientCertificatePath',
+      'clientId',
+      'clientSecret',
+      'connectionString',
+      'federatedTokenFile',
+      'managedIdentityClientId',
+      'tenantId',
+      'url',
+    ]);
   });
 });
 
@@ -243,5 +254,86 @@ describe('[3.4] limits', () => {
       .configure({ connectionString: 'UseDevelopmentStorage=true', maxTables: -1 })
       .attach();
     assert.equal(await testTool.rejectionCodeOf(db.connect()), 'leyyo.widecolumn.invalid-option');
+  });
+});
+
+describe('[3.5] credentials', () => {
+  afterEach(() => {
+    config.$testReset();
+    vi.unstubAllEnvs();
+  });
+
+  /** The account a connection would make its clients with. */
+  const accountOf = (
+    db: WidecolumnAzure,
+  ): { connectionString?: string; url?: string; credential?: unknown } =>
+    (
+      db as unknown as {
+        _account(): { connectionString?: string; url?: string; credential?: unknown };
+      }
+    )._account();
+
+  const URL = 'https://acme.table.core.windows.net';
+
+  test('[3.5.1] the Entra ID fields of @leyyo/cloud-azure are read under WIDECOLUMN_AZURE_*', () => {
+    vi.stubEnv('WIDECOLUMN_AZURE_URL', URL);
+    vi.stubEnv('WIDECOLUMN_AZURE_TENANT_ID', 'tenant');
+    vi.stubEnv('WIDECOLUMN_AZURE_CLIENT_ID', 'app');
+    vi.stubEnv('WIDECOLUMN_AZURE_CLIENT_SECRET', 'secret');
+    const db = WidecolumnAzure.create().configure(WIDECOLUMN_AZURE_CONFIG).attach();
+    config.load({ sources: [envSource()] });
+    testMatch.like(db.$leyyo.options(), {
+      url: URL,
+      tenantId: 'tenant',
+      clientId: 'app',
+      clientSecret: 'secret',
+    });
+  });
+
+  test('[3.5.2] the credential of the code, the connection string, a SAS, then Entra ID', () => {
+    const named = { name: 'acme', key: 'a2V5' };
+    const coded = WidecolumnAzure.create('coded')
+      .configure({
+        url: URL,
+        connectionString: 'UseDevelopmentStorage=true',
+        credential: named as never,
+      })
+      .attach();
+    assert.equal(accountOf(coded).credential, named);
+    const connection = WidecolumnAzure.create('connection')
+      .configure({ connectionString: 'UseDevelopmentStorage=true', url: URL })
+      .attach();
+    assert.equal(accountOf(connection).connectionString, 'UseDevelopmentStorage=true');
+    const sas = WidecolumnAzure.create('sas')
+      .configure({ url: `${URL}/?sv=x&sig=y` })
+      .attach();
+    assert.equal(accountOf(sas).credential, undefined);
+    const entra = WidecolumnAzure.create('entra').configure({ url: URL }).attach();
+    const credential = accountOf(entra).credential as { getToken?: unknown } | undefined;
+    assert.equal(typeof credential?.getToken, 'function');
+    // One credential per connection, so its tokens are shared by the table clients.
+    assert.equal(accountOf(entra).credential, credential);
+  });
+
+  test('[3.5.3] Entra ID options with another credential, or not fitting together, are refused', () => {
+    const repeated = WidecolumnAzure.create('repeated')
+      .configure({
+        connectionString: 'UseDevelopmentStorage=true',
+        tenantId: 't',
+        clientId: 'c',
+        clientSecret: 's',
+      })
+      .attach();
+    assert.equal(
+      testTool.codeOf(() => accountOf(repeated)),
+      'leyyo.widecolumn.azure.repeated-credential',
+    );
+    const partial = WidecolumnAzure.create('partial')
+      .configure({ url: URL, clientSecret: 's' })
+      .attach();
+    assert.equal(
+      testTool.codeOf(() => accountOf(partial)),
+      'leyyo.cloud.azure.partial-credentials',
+    );
   });
 });

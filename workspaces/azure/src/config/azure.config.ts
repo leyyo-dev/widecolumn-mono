@@ -2,20 +2,23 @@ import { Config, Field, Sealed, Secret } from '@leyyo/core';
 import type { NamedKeyCredential } from '@azure/data-tables';
 import type { SASCredential, TokenCredential } from '@azure/core-auth';
 import type { WidecolumnOptions } from '@leyyo/widecolumn';
+import { azureCredentials, type AzureCredentialsOptions } from '@leyyo/cloud-azure';
 
 /** The FQN of `WidecolumnAzureConfig`, its token in `.configure(...)`. */
 export const WIDECOLUMN_AZURE_CONFIG = 'leyyo.widecolumn.azure.WidecolumnAzureConfig';
 
 /**
  * The options of an Azure Table connection, as its config carries them: a connection string, or
- * the table endpoint whose credential only the options give (`WidecolumnAzureOptions`).
+ * the table endpoint with a SAS in it or with the Entra ID credential of `@leyyo/cloud-azure`
+ * (client secret, certificate, workload or managed identity; `DefaultAzureCredential` without a
+ * source). A credential object comes only from code (`WidecolumnAzureOptions`).
  */
-export interface WidecolumnAzureConf extends WidecolumnOptions {
+export interface WidecolumnAzureConf extends WidecolumnOptions, AzureCredentialsOptions {
   /** The connection string of the storage account or of Cosmos DB for Table. */
   readonly connectionString?: string | undefined;
   /**
    * The table endpoint of the account, `https://<account>.table.core.windows.net`, instead of a
-   * connection string: with a SAS in it, or with `credential`.
+   * connection string: with a SAS in it, with `credential`, or with Entra ID.
    */
   readonly url?: string | undefined;
   /**
@@ -36,11 +39,17 @@ export interface WidecolumnAzureOptions extends WidecolumnAzureConf {
  * The config of an Azure Table connection, `WIDECOLUMN_AZURE_*`, read only when a connection uses
  * it (`.configure(WIDECOLUMN_AZURE_CONFIG)`). The Azure library reads no environment variable of
  * its own, and the connection string is a secret, so there are no aliases. A credential object
- * cannot come from the environment: with the config, the connection uses a connection string or a
- * URL with a SAS.
+ * cannot come from the environment: with the config, the connection uses a connection string, a
+ * URL with a SAS, or the URL with the Entra ID fields of `@leyyo/cloud-azure`
+ * (`WIDECOLUMN_AZURE_TENANT_ID`, `_CLIENT_ID`, `_CLIENT_SECRET`, `_CLIENT_CERTIFICATE_PATH`,
+ * `_CLIENT_CERTIFICATE_PASSWORD`, `_FEDERATED_TOKEN_FILE`, `_MANAGED_IDENTITY_CLIENT_ID`,
+ * `_AUTHORITY_HOST`; the default chain without them).
  */
 @Config(WIDECOLUMN_AZURE_CONFIG, { prefix: 'WIDECOLUMN_AZURE', onDemand: true })
-export class WidecolumnAzureConfig implements WidecolumnAzureConf {
+export class WidecolumnAzureConfig
+  extends azureCredentials.fieldsOf(Object)
+  implements WidecolumnAzureConf
+{
   /** `WIDECOLUMN_AZURE_CONNECTION_STRING`: the connection string of the account. */
   @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() connectionString:
     string | undefined;

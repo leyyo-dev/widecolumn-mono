@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/widecolumn-azure",
-  "version": "2.0.7",
+  "version": "2.0.8",
   "description": "The Azure Table Storage driver of the Leyyo wide-column base, on @azure/data-tables; also Azure Cosmos DB for Table",
   "keywords": [
     "leyyo",
@@ -57,10 +57,12 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
+    "@leyyo/cloud-azure": "^0.1.0",
     "@leyyo/core": "^2.0.0",
     "@leyyo/widecolumn": "^2.0.0"
   },
   "devDependencies": {
+    "@leyyo/cloud-azure": "^0.1.0",
     "@leyyo/core": "^2.0.0",
     "@leyyo/widecolumn": "*"
   },

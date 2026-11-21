@@ -1,4 +1,6 @@
 import { DeveloperError, logger, type HookSet } from '@leyyo/core';
+import type { TokenCredential } from '@azure/core-auth';
+import { azureCredentials } from '@leyyo/cloud-azure';
 import {
   WidecolumnAuthenticationError,
   WidecolumnBase,
@@ -118,6 +120,8 @@ export class WidecolumnAzure extends WidecolumnBase<
   private readonly _library: TableServiceClientOptions | undefined;
   private readonly _tables = new Map<string, TableClient>();
   private _tablesCapWarned = false;
+  /** The Entra ID credential of the options, made once per connection. */
+  private _entra: TokenCredential | undefined;
 
   /** The setup of an Azure Table connection. */
   static create(name?: string): WidecolumnAzureSetup {
@@ -139,8 +143,9 @@ export class WidecolumnAzure extends WidecolumnBase<
   }
 
   /**
-   * Creates the service client from the connection string, or from the URL and its credential.
-   * @throws {DeveloperError} `leyyo.widecolumn.azure.missing-account` without either.
+   * Creates the service client from the connection string, or from the URL and its credential
+   * (see `_account`).
+   * @throws {DeveloperError} as `_account`.
    */
   protected async open(): Promise<TableServiceClient> {
     this.checkLimitOption('maxTables', this.resolved().maxTables);
@@ -620,8 +625,12 @@ export class WidecolumnAzure extends WidecolumnBase<
   }
 
   /**
-   * The account of the options: a connection string, or a URL with its credential.
-   * @throws {DeveloperError} `leyyo.widecolumn.azure.missing-account` without either.
+   * The account of the options, in this order: the URL with the `credential` of the code, the
+   * connection string, the URL with a SAS in it, or the URL with the Entra ID credential of the
+   * options (`@leyyo/cloud-azure`; `DefaultAzureCredential` without a source of them).
+   * @throws {DeveloperError} `leyyo.widecolumn.azure.missing-account` without a connection string
+   * and a URL; `leyyo.widecolumn.azure.repeated-credential` with a credential, a connection string
+   * or a SAS together with Entra ID options; `leyyo.cloud.azure.*` when those don't fit together.
    */
   private _account():
     | { connectionString: string; url?: undefined; credential?: undefined }
@@ -630,21 +639,55 @@ export class WidecolumnAzure extends WidecolumnBase<
         url: string;
         credential: WidecolumnAzureOptions['credential'];
       } {
-    const { connectionString, url, credential } = this.resolved();
-    if (connectionString !== undefined && connectionString !== '') {
-      return { connectionString };
-    }
-    if (url === undefined || url === '') {
+    const options = this.resolved();
+    const { connectionString, url, credential } = options;
+    const hasConnectionString = connectionString !== undefined && connectionString !== '';
+    const hasUrl = url !== undefined && url !== '';
+    if (!hasConnectionString && !hasUrl) {
       throw new DeveloperError(
         'leyyo.widecolumn.azure.missing-account',
         'An Azure Table connection needs a connection string or the URL of its account',
         {
           database: this.name,
-          hint: 'The Table service client is made from the connection string of the account, or from its table endpoint with a credential (a SAS in the URL, an account key or a token).',
-          fix: `Give the "${this.name}" connection one of them: set WIDECOLUMN_AZURE_CONNECTION_STRING or WIDECOLUMN_AZURE_URL (WIDECOLUMN_AZURE_{NAME}_* for a name other than main) and .configure(WIDECOLUMN_AZURE_CONFIG).\nOr in code: .configure({ url, credential: new AzureNamedKeyCredential(account, key) }).`,
+          hint: 'The Table service client is made from the connection string of the account, or from its table endpoint with a credential (a SAS in the URL, an account key, a token of Microsoft Entra ID).',
+          fix: `Give the "${this.name}" connection one of them: set WIDECOLUMN_AZURE_CONNECTION_STRING or WIDECOLUMN_AZURE_URL (WIDECOLUMN_AZURE_{NAME}_* for a name other than main) and .configure(WIDECOLUMN_AZURE_CONFIG); with the URL, Entra ID comes from WIDECOLUMN_AZURE_TENANT_ID, _CLIENT_ID, _CLIENT_SECRET, ... or the default chain.\nOr in code: .configure({ url, credential: new AzureNamedKeyCredential(account, key) }).`,
         },
       );
     }
-    return { url, credential };
+    const hasSas = hasUrl && this._hasSas(url);
+    if (
+      azureCredentials.hasSource(options) &&
+      (credential !== undefined || hasConnectionString || hasSas)
+    ) {
+      throw new DeveloperError(
+        'leyyo.widecolumn.azure.repeated-credential',
+        'An Azure Table connection takes one credential',
+        {
+          database: this.name,
+          hint: 'A credential object, a connection string or a SAS in the URL already signs the calls, so the Entra ID options would never be used.',
+          fix: `Keep one on the "${this.name}" connection: remove the Entra ID options (WIDECOLUMN_AZURE_CLIENT_SECRET, _CLIENT_CERTIFICATE_PATH, _FEDERATED_TOKEN_FILE, _MANAGED_IDENTITY_CLIENT_ID), or the credential, the connection string or the SAS.`,
+        },
+      );
+    }
+    if (credential !== undefined && hasUrl) {
+      return { url, credential };
+    }
+    if (hasConnectionString) {
+      return { connectionString };
+    }
+    if (hasSas || !hasUrl) {
+      return { url: url ?? '', credential };
+    }
+    this._entra ??= azureCredentials.credentialOf(options);
+    return { url, credential: this._entra };
+  }
+
+  /** Whether a URL carries a SAS (its `sig` parameter). */
+  private _hasSas(url: string): boolean {
+    try {
+      return new URL(url).searchParams.has('sig');
+    } catch {
+      return false;
+    }
   }
 }

@@ -12,6 +12,7 @@ import {
   widecolumns,
 } from '@leyyo/widecolumn';
 import { widecolumnSuite } from '@leyyo/widecolumn/testing';
+import { gcpCredentials } from '@leyyo/cloud-gcp';
 import {
   WIDECOLUMN_BIGTABLE_CONFIG,
   WidecolumnBigtable,
@@ -98,6 +99,21 @@ describe('[4.2] config', () => {
       timeoutMs: 3000,
     });
   });
+
+  test('[4.2.2] the credential fields of @leyyo/cloud-gcp are read under WIDECOLUMN_BIGTABLE_*', () => {
+    vi.stubEnv('WIDECOLUMN_BIGTABLE_INSTANCE_ID', 'profiles');
+    vi.stubEnv('WIDECOLUMN_BIGTABLE_CREDENTIALS_JSON', '{"type":"service_account"}');
+    vi.stubEnv(
+      'WIDECOLUMN_BIGTABLE_IMPERSONATE_SERVICE_ACCOUNT',
+      'tables@velo.iam.gserviceaccount.com',
+    );
+    const db = WidecolumnBigtable.create().configure(WIDECOLUMN_BIGTABLE_CONFIG).attach();
+    config.load({ sources: [envSource()] });
+    testMatch.like(db.$leyyo.options(), {
+      credentialsJson: '{"type":"service_account"}',
+      impersonateServiceAccount: 'tables@velo.iam.gserviceaccount.com',
+    });
+  });
 });
 
 describe('[4.3] sealed fields', () => {
@@ -106,6 +122,72 @@ describe('[4.3] sealed fields', () => {
       .decoratorsOf(WidecolumnBigtableConfig, { def: registry.get(Sealed) })
       .map((e) => e.member)
       .sort();
-    testMatch.same(sealed, ['apiEndpoint', 'appProfileId', 'instanceId', 'projectId']);
+    testMatch.same(sealed, [
+      'apiEndpoint',
+      'appProfileId',
+      'credentialsJson',
+      'impersonateServiceAccount',
+      'instanceId',
+      'projectId',
+    ]);
+  });
+});
+
+describe('[4.4] credentials', () => {
+  afterEach(() => {
+    widecolumns.$testReset();
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  /** Connects without a server and tells whether the credentials of @leyyo/cloud-gcp were asked. */
+  const askedOf = async (
+    options: Partial<WidecolumnBigtableOptions>,
+    native: Record<string, unknown> = {},
+  ): Promise<boolean> => {
+    vi.spyOn(
+      WidecolumnBigtable.prototype as unknown as { check: () => Promise<void> },
+      'check',
+    ).mockResolvedValue(undefined);
+    const client = { getRequestHeaders: () => Promise.resolve(new Headers()) };
+    const authOf = vi.spyOn(gcpCredentials, 'authOf').mockResolvedValue({
+      getClient: () => Promise.resolve(client),
+    } as unknown as Awaited<ReturnType<typeof gcpCredentials.authOf>>);
+    authOf.mockClear();
+    const db = WidecolumnBigtable.create(`c${String(Math.random()).slice(2)}`)
+      .configure({ projectId: 'velo', instanceId: 'profiles', ...options })
+      .native(native)
+      .attach();
+    await db.connect();
+    await db.close();
+    return authOf.mock.calls.length > 0;
+  };
+
+  test('[4.4.1] asks @leyyo/cloud-gcp only when the options name a source', async () => {
+    assert.equal(await askedOf({}), false);
+    assert.equal(
+      await askedOf({ impersonateServiceAccount: 'tables@velo.iam.gserviceaccount.com' }),
+      true,
+    );
+  });
+
+  test('[4.4.2] a login of .native(...) and the emulator never ask it', async () => {
+    const source = { credentialsJson: '{"type":"service_account"}' };
+    const own = { getRequestHeaders: () => Promise.resolve(new Headers()) };
+    assert.equal(await askedOf(source, { authClient: own }), false);
+    vi.stubEnv('BIGTABLE_EMULATOR_HOST', 'localhost:8086');
+    assert.equal(await askedOf(source), false);
+  });
+
+  test('[4.4.3] credentials that are not a JSON object fail at connect', async () => {
+    vi.spyOn(
+      WidecolumnBigtable.prototype as unknown as { check: () => Promise<void> },
+      'check',
+    ).mockResolvedValue(undefined);
+    const db = WidecolumnBigtable.create('bad-json')
+      .configure({ projectId: 'velo', instanceId: 'profiles', credentialsJson: 'not json' })
+      .attach();
+    const error = await testTool.rejectionOf(db.connect());
+    assert.match(JSON.stringify(error), /leyyo\.cloud\.gcp\.invalid-credentials/);
   });
 });

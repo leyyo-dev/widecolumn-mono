@@ -1,17 +1,17 @@
 import { Alias, Config, Field, Sealed } from '@leyyo/core';
 import type { WidecolumnOptions } from '@leyyo/widecolumn';
+import { gcpCredentials, type GcpCredentialsOptions } from '@leyyo/cloud-gcp';
 
 /** The FQN of `WidecolumnBigtableConfig`, its token in `.configure(...)`. */
 export const WIDECOLUMN_BIGTABLE_CONFIG = 'leyyo.widecolumn.bigtable.WidecolumnBigtableConfig';
 
 /**
- * The options of a Bigtable connection. How to log in (`credentials`, `keyFilename`) and the other
- * options of the client go to `.native(...)`; without them the client takes Application Default
- * Credentials.
+ * The options of a Bigtable connection: the project and the credentials of `@leyyo/cloud-gcp` (a
+ * key or federation JSON, a service account to act as; Application Default Credentials without
+ * them), and those of Bigtable. A login of `.native(...)` (`authClient`, `credentials`,
+ * `keyFilename`) wins; the other options of the client go there too.
  */
-export interface WidecolumnBigtableOptions extends WidecolumnOptions {
-  /** The Google Cloud project; the one of the credentials when missing. */
-  readonly projectId?: string | undefined;
+export interface WidecolumnBigtableOptions extends WidecolumnOptions, GcpCredentialsOptions {
   /** The Bigtable instance the tables live in. */
   readonly instanceId: string;
   /** The app profile of the requests; the instance's default when missing. */
@@ -23,13 +23,15 @@ export interface WidecolumnBigtableOptions extends WidecolumnOptions {
 /**
  * The config of a Bigtable connection, `WIDECOLUMN_BIGTABLE_*`, read only when a connection uses it
  * (`.configure(WIDECOLUMN_BIGTABLE_CONFIG)`). The variables the Google library reads itself are
- * aliases: `GOOGLE_CLOUD_PROJECT` and `BIGTABLE_EMULATOR_HOST`.
+ * aliases: `GOOGLE_CLOUD_PROJECT` and `BIGTABLE_EMULATOR_HOST`. The credential fields come from
+ * `@leyyo/cloud-gcp` (`WIDECOLUMN_BIGTABLE_PROJECT_ID` or `GOOGLE_CLOUD_PROJECT`,
+ * `_CREDENTIALS_JSON`, `_IMPERSONATE_SERVICE_ACCOUNT`).
  */
 @Config(WIDECOLUMN_BIGTABLE_CONFIG, { prefix: 'WIDECOLUMN_BIGTABLE', onDemand: true })
-export class WidecolumnBigtableConfig implements WidecolumnBigtableOptions {
-  /** `WIDECOLUMN_BIGTABLE_PROJECT_ID`, else `GOOGLE_CLOUD_PROJECT`: the Google Cloud project. */
-  @Field('leyyo.core.PlainText | undefined') @Alias('GOOGLE_CLOUD_PROJECT') @Sealed() projectId:
-    string | undefined;
+export class WidecolumnBigtableConfig
+  extends gcpCredentials.fieldsOf(Object)
+  implements WidecolumnBigtableOptions
+{
   /** `WIDECOLUMN_BIGTABLE_INSTANCE_ID`: the Bigtable instance. */
   @Field('leyyo.core.PlainText') @Sealed() instanceId!: string;
   /** `WIDECOLUMN_BIGTABLE_APP_PROFILE_ID`: the app profile; the instance's default when missing. */

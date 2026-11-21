@@ -18,6 +18,7 @@ import {
   type WidecolumnSettings,
 } from '@leyyo/widecolumn';
 import { Bigtable, type BigtableOptions, type Instance, type Row } from '@google-cloud/bigtable';
+import { gcpCredentials } from '@leyyo/cloud-gcp';
 import {
   WidecolumnBigtableConfig,
   type WidecolumnBigtableOptions,
@@ -25,8 +26,8 @@ import {
 
 /**
  * The library's own options of `.native(...)`: the client options of `@google-cloud/bigtable`
- * (`credentials`, `keyFilename`, gRPC settings). The project, the app profile and the endpoint are
- * the options'.
+ * (`authClient`, `credentials`, `keyFilename`, gRPC settings); a login given here wins over the
+ * credentials of the options. The project, the app profile and the endpoint are the options'.
  */
 export type WidecolumnBigtableNative = Omit<
   BigtableOptions,
@@ -46,6 +47,9 @@ export class WidecolumnBigtableSetup extends WidecolumnSetup<
 
 /** The keys of the client's options that the options of the connection set. */
 const OWN_KEYS = ['projectId', 'appProfileId', 'apiEndpoint'] as const;
+
+/** The keys of the client's options that log in; one of them wins over the credential options. */
+const LOGIN_KEYS = ['authClient', 'credentials', 'keyFilename'] as const;
 
 /** A filter of `@google-cloud/bigtable`, in its object form. */
 type Filter = Record<string, unknown> | Filter[];
@@ -107,11 +111,35 @@ export class WidecolumnBigtable extends WidecolumnBase<Instance, WidecolumnBigta
     return timeoutMs === undefined ? undefined : { timeout: timeoutMs };
   }
 
+  /**
+   * Makes the client and checks the instance. The login is the one of `.native(...)` (`authClient`,
+   * `credentials`, `keyFilename`) when it gives one, else the credentials of `@leyyo/cloud-gcp`
+   * when the options name a source, else Application Default Credentials; never one on the
+   * emulator (`BIGTABLE_EMULATOR_HOST`).
+   * @throws {DeveloperError} `leyyo.cloud.gcp.invalid-credentials` when `credentialsJson` is not a
+   * JSON object.
+   */
   protected async open(): Promise<Instance> {
-    const { projectId, instanceId, appProfileId, apiEndpoint } = this.resolved();
+    const options = this.resolved();
+    const { projectId, instanceId, appProfileId, apiEndpoint } = options;
     this.warnOverridden(this._library, OWN_KEYS);
+    // Read by name: the library marks `credentials` and `keyFilename` deprecated, yet they still log in.
+    const hasOwnLogin = LOGIN_KEYS.some(
+      (i) => (this._library as Record<string, unknown>)[i] !== undefined,
+    );
+    const isEmulator = process.env['BIGTABLE_EMULATOR_HOST'] !== undefined;
+    const login =
+      hasOwnLogin || isEmulator || !gcpCredentials.hasSource(options)
+        ? {}
+        : {
+            // google-gax nests its own google-auth-library, so the class types differ; the client is duck typed.
+            authClient: (await (
+              await gcpCredentials.authOf(options)
+            ).getClient()) as unknown as NonNullable<BigtableOptions['authClient']>,
+          };
     const client: BigtableOptions = {
       ...this._library,
+      ...login,
       ...(projectId === undefined ? {} : { projectId }),
       ...(appProfileId === undefined ? {} : { appProfileId }),
       ...(apiEndpoint === undefined ? {} : { apiEndpoint }),
