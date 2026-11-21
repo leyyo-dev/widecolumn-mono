@@ -8,12 +8,11 @@ import {
   healthChecks,
 } from '@leyyo/core';
 import { WidecolumnUnavailableError } from './errors/widecolumn-unavailable.error.ts';
-import { widecolumns, type WidecolumnPoolImpl } from './pool.ts';
+import { widecolumns } from './pool.ts';
 
 const log = logger.named('leyyo.widecolumn.WidecolumnHost');
 
 // The pool with the methods the package uses itself.
-const databasePool = widecolumns as WidecolumnPoolImpl;
 
 /**
  * Puts the wide-column connections into the lifecycle: they open at bootstrap and close at shutdown.
@@ -29,9 +28,9 @@ export class WidecolumnHost {
    */
   @OnBootstrap()
   async connect(): Promise<void> {
-    databasePool.verify();
+    widecolumns.$leyyo.verify();
     await Promise.all(
-      databasePool.list().map((d) =>
+      widecolumns.list().map((d) =>
         connections.open({
           area: 'widecolumn',
           name: d.name,
@@ -51,7 +50,7 @@ export class WidecolumnHost {
   @OnShutdown()
   async close(): Promise<void> {
     connections.stop('widecolumn');
-    const list = databasePool.list();
+    const list = widecolumns.list();
     const results = await Promise.allSettled(list.map((d) => d.close()));
     results.forEach((r, index) => {
       if (r.status === 'rejected') {
@@ -64,7 +63,7 @@ export class WidecolumnHost {
 
   /** A non-critical check per connection, `widecolumn-<name>`, registered once per process. */
   private _registerChecks(): void {
-    for (const connection of databasePool.list()) {
+    for (const connection of widecolumns.list()) {
       const name = `widecolumn-${connection.name}`;
       if (!healthChecks.has(name)) {
         healthChecks.register({

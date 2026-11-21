@@ -11,10 +11,9 @@ import {
 } from '@leyyo/core';
 import type { WidecolumnHook } from './hooks.ts';
 import { WIDECOLUMN_DEFAULT_NAME, type WidecolumnBase, type WidecolumnSettings } from './base.ts';
-import { widecolumns, type WidecolumnPoolImpl } from './pool.ts';
+import { widecolumns } from './pool.ts';
 
 // The pool with the methods the package uses itself.
-const databasePool = widecolumns as WidecolumnPoolImpl;
 
 /**
  * Creates a wide-column connection from where its settings come from, its name, `.native(...)` and
@@ -81,7 +80,7 @@ export class WidecolumnSetup<
       owner: '@leyyo/widecolumn',
       skipCreator: true,
     });
-    databasePool.track(this);
+    widecolumns.$leyyo.track(this);
   }
 
   /**
@@ -156,7 +155,7 @@ export class WidecolumnSetup<
       owner: '@leyyo/widecolumn',
     });
     const database = this._build();
-    databasePool.add(this, database);
+    widecolumns.$leyyo.add(this, database);
     return database;
   }
 
@@ -169,7 +168,7 @@ export class WidecolumnSetup<
       build: () => {
         this._assertOpen();
         const database = this._build();
-        databasePool.untrack(this);
+        widecolumns.$leyyo.untrack(this);
         return database;
       },
     };
