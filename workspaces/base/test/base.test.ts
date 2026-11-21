@@ -49,11 +49,11 @@ describe('[3.2] setup', () => {
   test('[3.2.2] each method is called once', () => {
     assert.equal(
       testTool.codeOf(() => FakeDatabase.create('a').configure({}).configure({})),
-      'leyyo.widecolumn.repeated-option',
+      'leyyo.core.setup.repeated-option',
     );
     assert.equal(
       testTool.codeOf(() => FakeDatabase.create('b').native({}).native({})),
-      'leyyo.widecolumn.repeated-option',
+      'leyyo.core.setup.repeated-option',
     );
   });
 

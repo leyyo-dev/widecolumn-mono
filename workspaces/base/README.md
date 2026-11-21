@@ -217,7 +217,7 @@ The codes of the `DeveloperError`s the package throws: a mistake in the code or 
 
 | Code                                 | Message                                                                                                     |
 | ------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
-| `leyyo.widecolumn.attached`          | This wide-column setup is already attached; create a new one                                                |
+| `leyyo.core.setup.attached`          | This wide-column setup is already attached; create a new one                                                |
 | `leyyo.widecolumn.duplicate-name`    | A wide-column connection of this name is already attached                                                   |
 | `leyyo.widecolumn.invalid-check`     | A conditional write names one cell (`family:qualifier`); a check of a missing cell writes that cell         |
 | `leyyo.widecolumn.invalid-column`    | A column is a family (`profile`) or a family and a qualifier (`profile:name`)                               |
@@ -233,7 +233,7 @@ The codes of the `DeveloperError`s the package throws: a mistake in the code or 
 | `leyyo.widecolumn.no-scan`           | This wide-column database keeps no key order; read rows by key or through native                            |
 | `leyyo.widecolumn.not-found`         | No wide-column connection of this name                                                                      |
 | `leyyo.widecolumn.not-open`          | The native client exists once the connection is open                                                        |
-| `leyyo.widecolumn.repeated-option`   | .${method}() can be called once on a wide-column setup                                                      |
+| `leyyo.core.setup.repeated-option`   | .${method}() can be called once on a wide-column setup                                                      |
 | `leyyo.widecolumn.wrong-class`       | The wide-column connection of this name is of another class                                                 |
 
 ## Literals

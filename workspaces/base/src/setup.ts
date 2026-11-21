@@ -1,12 +1,13 @@
 import {
   attachGuard,
+  type ConfigClass,
+  type ConfigRef,
   connections,
   DeveloperError,
   HookSet,
-  sourceSettings,
-  type ConfigClass,
-  type ConfigRef,
   type HookTransport,
+  setupChecks,
+  sourceSettings,
   type TransportHookOptions,
 } from '@leyyo/core';
 import type { WidecolumnHook } from './hooks.ts';
@@ -35,7 +36,7 @@ export interface WidecolumnSetupLeyyo<D extends WidecolumnBase> {
    * Creates the connection without adding it to the pool, for a package that owns it: no
    * `attachGuard`, no name in `widecolumns`; the package opens and closes it.
    * @throws {DeveloperError} `leyyo.widecolumn.missing-options`, `leyyo.widecolumn.no-config`,
-   * `leyyo.widecolumn.attached`.
+   * `leyyo.core.setup.attached`.
    */
   build(): D;
 }
@@ -88,7 +89,7 @@ export class WidecolumnSetup<
    * at bootstrap from the environment and the config files: the FQN token (`WIDECOLUMN_CASSANDRA_CONFIG`),
    * the config class, or an arrow returning it. A connection named other than `main` reads
    * `<PREFIX>_<NAME>_*` (`WIDECOLUMN_CASSANDRA_PROFILES_KEYSPACE`).
-   * @throws {DeveloperError} `leyyo.widecolumn.repeated-option`, `leyyo.widecolumn.attached`.
+   * @throws {DeveloperError} `leyyo.core.setup.repeated-option`, `leyyo.core.setup.attached`.
    */
   configure(value: O | ConfigRef<C>): this {
     this._assertOpen();
@@ -100,7 +101,7 @@ export class WidecolumnSetup<
   /**
    * The library's own options, which no environment variable carries (TLS objects, credential objects,
    * timeouts of the client). Leyyo's own settings win over them; the driver says which.
-   * @throws {DeveloperError} `leyyo.widecolumn.repeated-option`, `leyyo.widecolumn.attached`.
+   * @throws {DeveloperError} `leyyo.core.setup.repeated-option`, `leyyo.core.setup.attached`.
    */
   native(options: L): this {
     this._assertOpen();
@@ -113,7 +114,7 @@ export class WidecolumnSetup<
    * Makes the connection optional: the application starts without it. When it cannot open, it is
    * logged once as down and tried again in the background; its operations fail at once with
    * `WidecolumnUnavailableError` until it is back. Every connection is required otherwise.
-   * @throws {DeveloperError} `leyyo.widecolumn.repeated-option`, `leyyo.widecolumn.attached`.
+   * @throws {DeveloperError} `leyyo.core.setup.repeated-option`, `leyyo.core.setup.attached`.
    */
   optional(): this {
     this._assertOpen();
@@ -130,7 +131,7 @@ export class WidecolumnSetup<
    * hook. A connection with hooks of its own sends only to them, not to the hooks of
    * `widecolumns.hook(...)` or `sourceHooks.hook(...)`, unless one of those was attached with
    * `override: true`. Only the application attaches.
-   * @throws {DeveloperError} `leyyo.widecolumn.attached`, `leyyo.core.pool.attach-in-construction`,
+   * @throws {DeveloperError} `leyyo.core.setup.attached`, `leyyo.core.pool.attach-in-construction`,
    * `leyyo.core.pool.attach-from-package`.
    */
   hook(value: WidecolumnHook | HookTransport, options?: TransportHookOptions): this {
@@ -144,7 +145,7 @@ export class WidecolumnSetup<
    * Creates the connection and adds it to the pool; it opens at bootstrap.
    * @throws {DeveloperError} `leyyo.core.pool.attach-in-construction`,
    * `leyyo.core.pool.attach-from-package` (`attachGuard`), `leyyo.widecolumn.missing-options` without
-   * `.configure(...)`, `leyyo.widecolumn.no-config`, `leyyo.widecolumn.attached`,
+   * `.configure(...)`, `leyyo.widecolumn.no-config`, `leyyo.core.setup.attached`,
    * `leyyo.widecolumn.duplicate-name` and the checks of the connection.
    */
   attach(): D {
@@ -200,39 +201,18 @@ export class WidecolumnSetup<
   }
 
   private _assertOnce(value: unknown, method: string): void {
-    if (value !== undefined) {
-      throw new DeveloperError(
-        'leyyo.widecolumn.repeated-option',
-        `.${method}() can be called once on a wide-column setup`,
-        {
-          method,
-          hint:
-            method === 'configure'
-              ? 'A setup has one source of settings, options or a config; a second .configure(...) would silently replace the first.'
-              : method === 'optional'
-                ? 'A connection is optional or required; saying .optional() twice means nothing more.'
-                : "The library's own options are given at once; a second .native(...) would silently replace the first.",
-          fix:
-            method === 'configure'
-              ? `Call .configure(...) once on the "${this._name}" setup with the options or the config, e.g. .configure(WIDECOLUMN_BIGTABLE_CONFIG); for a second connection create another setup with another name.`
-              : method === 'optional'
-                ? `Call .optional() once on the "${this._name}" setup.`
-                : `Merge the options into one .native({ ... }) call on the "${this._name}" setup.`,
-        },
-      );
-    }
+    setupChecks.once(value, method, {
+      area: 'widecolumn',
+      name: this._name,
+      className: 'WidecolumnBigtable',
+    });
   }
 
   private _assertOpen(): void {
-    if (this._isUsed) {
-      throw new DeveloperError(
-        'leyyo.widecolumn.attached',
-        'This wide-column setup is already attached; create a new one',
-        {
-          hint: 'A setup builds its connection once, at .attach() or at bootstrap; changing it afterwards would not reach the connection.',
-          fix: `Call .configure(...), .native(...) and .hook(...) before .attach() on the "${this._name}" setup; for another connection create a new setup, e.g. WidecolumnBigtable.named('other-name').configure(...).`,
-        },
-      );
-    }
+    setupChecks.open(this._isUsed, {
+      area: 'widecolumn',
+      name: this._name,
+      className: 'WidecolumnBigtable',
+    });
   }
 }

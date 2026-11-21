@@ -55,7 +55,7 @@
     "@leyyo/core": "^2.0.4",
     "@leyyo/http": "^2.0.0",
     "@leyyo/server": "^2.0.0",
-    "@leyyo/test": "^2.0.4",
+    "@leyyo/test": "^2.0.17",
     "@types/node": "^26.6.5",
     "@vitest/coverage-v8": "^5.0.5",
     "@vitest/eslint-plugin": "^1.6.28",
