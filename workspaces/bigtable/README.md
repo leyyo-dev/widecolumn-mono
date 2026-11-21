@@ -43,7 +43,7 @@ Applications import the library from here (`bigtable`) and never install it them
 import { WidecolumnBigtable } from '@leyyo/widecolumn-bigtable';
 
 const events = WidecolumnBigtable.create('events')
-  .configure({ projectId: 'acme', instanceId: 'main', appProfileId: 'app' })
+  .configure({ projectId: 'velo', instanceId: 'main', appProfileId: 'app' })
   .native({ keyFilename: '/secrets/sa.json' }) // the client's own options; optional
   .attach();
 

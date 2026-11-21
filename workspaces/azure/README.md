@@ -40,7 +40,7 @@ install it themselves.
 import { WIDECOLUMN_AZURE_CONFIG, WidecolumnAzure } from '@leyyo/widecolumn-azure';
 
 const carts = WidecolumnAzure.create('carts').configure(WIDECOLUMN_AZURE_CONFIG).attach(); // WIDECOLUMN_AZURE_CARTS_*
-// or .configure({ connectionString }), or .configure({ url: 'https://acme.table.core.windows.net', credential })
+// or .configure({ connectionString }), or .configure({ url: 'https://velo.table.core.windows.net', credential })
 
 await carts.put('carts', 'user-1', { items: { 'sku-42': '2' } });
 ```
