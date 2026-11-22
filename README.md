@@ -44,7 +44,7 @@ out as the same error classes. Each workspace versions on its own.
 | migrate   | `workspaces/migrate`   | `@leyyo/widecolumn-migrate`   | migrations and seeds of the connections, on `@leyyo/migrate`         |
 
 The drivers are in `workspaces.md`, the design in `docs/design.md`, the later phases in
-`docs/todo.md`.
+`docs/todo.md` of leyyo/common-mono.
 
 ## Commands
 
