@@ -47,7 +47,7 @@ afterEach(() => {
   widecolumns.$testReset();
 });
 
-describe.skipIf(points === undefined)('[2] Cassandra server', () => {
+describe.skipIf(points === undefined)('Cassandra server', () => {
   beforeAll(async () => {
     const { contactPoints, localDataCenter, keyspace, user, password } = options;
     const client = new cassandra.Client({
@@ -68,8 +68,8 @@ describe.skipIf(points === undefined)('[2] Cassandra server', () => {
     gaps: { '5.2': 'Cassandra has no column families; the table keeps any family' },
   });
 
-  describe('[2.7] CQL', () => {
-    test('[2.7.1] runs a statement with positional and named parameters', async () => {
+  describe('CQL', () => {
+    test('[widecolumn-t103] runs a statement with positional and named parameters', async () => {
       const db = WidecolumnCassandra.create('cql').configure(options).attach();
       await db.connect();
       const table = `leyyocql${String(process.pid)}`;
@@ -87,7 +87,7 @@ describe.skipIf(points === undefined)('[2] Cassandra server', () => {
       await db.close();
     });
 
-    test('[2.7.2] a row of more cells than a page (5000) is read whole', async () => {
+    test('[widecolumn-t104] a row of more cells than a page (5000) is read whole', async () => {
       const db = WidecolumnCassandra.create('wide').configure(options).attach();
       await db.connect();
       const table = `leyyowide${String(process.pid)}`;
@@ -108,15 +108,15 @@ describe.skipIf(points === undefined)('[2] Cassandra server', () => {
   });
 });
 
-describe('[3.1] Cassandra without a server', () => {
-  test('[3.1.1] the keyspace is required', async () => {
+describe('Cassandra without a server', () => {
+  test('[widecolumn-t105] the keyspace is required', async () => {
     const db = WidecolumnCassandra.create('no-keyspace')
       .configure({ contactPoints: ['localhost'], localDataCenter: 'dc1', keyspace: '' })
       .attach();
     await assert.rejects(db.connect(), DeveloperError);
   });
 
-  test('[3.1.2] maps the errors of the driver by their class and code', () => {
+  test('[widecolumn-t106] maps the errors of the driver by their class and code', () => {
     const db = WidecolumnCassandra.create('errors')
       .configure({ contactPoints: ['localhost'], localDataCenter: 'dc1', keyspace: 'ks' })
       .attach();
@@ -140,7 +140,7 @@ describe('[3.1] Cassandra without a server', () => {
     }
   });
 
-  test('[3.1.3] refuses scan and runs nothing before connect', async () => {
+  test('[widecolumn-t107] refuses scan and runs nothing before connect', async () => {
     const db = WidecolumnCassandra.create('closed')
       .configure({ contactPoints: ['localhost'], localDataCenter: 'dc1', keyspace: 'ks' })
       .attach();
@@ -150,13 +150,13 @@ describe('[3.1] Cassandra without a server', () => {
   });
 });
 
-describe('[3.2] config', () => {
+describe('config', () => {
   afterEach(() => {
     config.$testReset();
     vi.unstubAllEnvs();
   });
 
-  test('[3.2.1] the main connection reads WIDECOLUMN_CASSANDRA_*, another name its own keys', () => {
+  test('[widecolumn-t108] the main connection reads WIDECOLUMN_CASSANDRA_*, another name its own keys', () => {
     vi.stubEnv('WIDECOLUMN_CASSANDRA_CONTACT_POINTS', 'one:9042;two');
     vi.stubEnv('WIDECOLUMN_CASSANDRA_LOCAL_DATA_CENTER', 'dc1');
     vi.stubEnv('WIDECOLUMN_CASSANDRA_KEYSPACE', 'app');
@@ -187,7 +187,7 @@ describe('[3.2] config', () => {
   });
 });
 
-describe('[3.3] hooks', () => {
+describe('hooks', () => {
   const key = { id: 'k1', secret: 'hook-key' };
 
   beforeEach(() => {
@@ -207,7 +207,7 @@ describe('[3.3] hooks', () => {
     vi.unstubAllEnvs();
   });
 
-  test('[3.3.1] the password given in options reaches a hook as a digest, never in clear', async () => {
+  test('[widecolumn-t109] the password given in options reaches a hook as a digest, never in clear', async () => {
     const events: SourceOpened[] = [];
     widecolumns.hook({ opened: (e) => void events.push(e) }, { digestKey: key });
     const db = WidecolumnCassandra.create()
@@ -238,7 +238,7 @@ describe('[3.3] hooks', () => {
     await db.close();
   });
 
-  test('[3.3.2] a hook without a key leaves the secret out and names it in omitted', async () => {
+  test('[widecolumn-t110] a hook without a key leaves the secret out and names it in omitted', async () => {
     const transport = testTool.transport();
     widecolumns.hook(transport);
     const db = WidecolumnCassandra.create()
@@ -258,7 +258,7 @@ describe('[3.3] hooks', () => {
   });
 });
 
-describe('[3.4] execute and the connection', () => {
+describe('execute and the connection', () => {
   afterEach(() => {
     connections.$testReset();
     widecolumns.$testReset();
@@ -266,7 +266,7 @@ describe('[3.4] execute and the connection', () => {
     vi.restoreAllMocks();
   });
 
-  test('[3.4.1] execute tells the connection its result, like the row methods', async () => {
+  test('[widecolumn-t111] execute tells the connection its result, like the row methods', async () => {
     const { errors } = cassandra;
     let next: Error | undefined;
     const native = {
@@ -297,7 +297,7 @@ describe('[3.4] execute and the connection', () => {
     await host.close();
   });
 
-  test('[3.4.2] a row wider than a page is read whole, page by page', async () => {
+  test('[widecolumn-t112] a row wider than a page is read whole, page by page', async () => {
     // 12 001 cells: three pages of the driver's 5000 rows.
     const cells = Array.from({ length: 12_001 }, (_, index) => ({
       family: 'f',
@@ -339,8 +339,8 @@ describe('[3.4] execute and the connection', () => {
   });
 });
 
-describe('[3.5] sealed fields', () => {
-  test('[3.5.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
+describe('sealed fields', () => {
+  test('[widecolumn-t113] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
     const sealed = registry
       .decoratorsOf(WidecolumnCassandraConfig, { def: registry.get(Sealed) })
       .map((e) => e.member)
@@ -349,7 +349,7 @@ describe('[3.5] sealed fields', () => {
   });
 });
 
-describe('[3.6] execute pages', () => {
+describe('execute pages', () => {
   afterEach(() => {
     widecolumns.$testReset();
     vi.restoreAllMocks();
@@ -382,7 +382,7 @@ describe('[3.6] execute pages', () => {
     vi.spyOn(proto, 'shut').mockResolvedValue(undefined);
   };
 
-  test('[3.6.1] execute reads every page of a result, not only the first', async () => {
+  test('[widecolumn-t114] execute reads every page of a result, not only the first', async () => {
     const asked: (string | undefined)[] = [];
     mockLifecycle(pagedNative(12_001, asked));
     const db = WidecolumnCassandra.create('pages')
@@ -396,7 +396,7 @@ describe('[3.6] execute pages', () => {
     await db.close();
   });
 
-  test('[3.6.2] a result above executeMaxRows fails instead of coming back cut off; 0 turns it off', async () => {
+  test('[widecolumn-t115] a result above executeMaxRows fails instead of coming back cut off; 0 turns it off', async () => {
     const asked: (string | undefined)[] = [];
     mockLifecycle(pagedNative(12_001, asked));
     const capped = WidecolumnCassandra.create('capped')
@@ -428,12 +428,12 @@ describe('[3.6] execute pages', () => {
   });
 });
 
-describe('[3.7] busy and refused hosts', () => {
+describe('busy and refused hosts', () => {
   afterEach(() => {
     widecolumns.$testReset();
   });
 
-  test('[3.7.1] every host busy is a 429 and every host refusing the login an authentication error; neither is unavailable', () => {
+  test('[widecolumn-t116] every host busy is a 429 and every host refusing the login an authentication error; neither is unavailable', () => {
     const db = WidecolumnCassandra.create('hosts')
       .configure({ contactPoints: ['localhost'], localDataCenter: 'dc1', keyspace: 'ks' })
       .attach();
@@ -462,7 +462,7 @@ describe('[3.7] busy and refused hosts', () => {
     }
   });
 
-  test('[3.7.2] executeMaxRows out of its range is refused at connect', async () => {
+  test('[widecolumn-t117] executeMaxRows out of its range is refused at connect', async () => {
     for (const executeMaxRows of [-1, 2.5, Number.POSITIVE_INFINITY]) {
       const db = WidecolumnCassandra.create(`rows-${String(Math.abs(executeMaxRows) | 0)}`)
         .configure({
@@ -482,7 +482,7 @@ describe('[3.7] busy and refused hosts', () => {
   });
 });
 
-describe('[3.8] client options', () => {
+describe('client options', () => {
   afterEach(() => {
     widecolumns.$testReset();
     vi.restoreAllMocks();
@@ -504,7 +504,7 @@ describe('[3.8] client options', () => {
     return options;
   };
 
-  test("[3.8.1] a connection is dropped after a few timeouts, not the library's 64; .native(...) overrides it", async () => {
+  test("[widecolumn-t118] a connection is dropped after a few timeouts, not the library's 64; .native(...) overrides it", async () => {
     const own = WidecolumnCassandra.create('defunct')
       .configure({ contactPoints: ['cassandra'], localDataCenter: 'dc1', keyspace: 'app' })
       .attach();

@@ -15,8 +15,8 @@ afterEach(async () => {
 
 const bytes = new TextEncoder();
 
-describe('[7.1] metrics', () => {
-  test('[7.1.1] operations are counted by result and timed, labelled by connection and op', async () => {
+describe('metrics', () => {
+  test('[widecolumn-t94] operations are counted by result and timed, labelled by connection and op', async () => {
     config.load({ sources: [testTool.source()] });
     const infra = testTool.infra();
     const db = FakeDatabase.create('main').configure({}).attach();

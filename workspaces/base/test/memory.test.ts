@@ -4,12 +4,12 @@ import { testMatch } from '@leyyo/core/testing';
 import { widecolumns } from '@leyyo/widecolumn';
 import { WidecolumnMemory, widecolumnSuite } from '@leyyo/widecolumn/testing';
 
-describe('[6.1] the memory database', () => {
+describe('the memory database', () => {
   afterEach(() => {
     widecolumns.$testReset();
   });
 
-  test('[6.1.1] forgets its tables when it closes', async () => {
+  test('[widecolumn-t92] forgets its tables when it closes', async () => {
     const db = WidecolumnMemory.create('closing').configure({}).attach();
     await db.connect();
     await db.createTable('t', ['f']);
@@ -20,7 +20,7 @@ describe('[6.1] the memory database', () => {
     await db.close();
   });
 
-  test('[6.1.2] orders keys by their UTF-8 bytes', async () => {
+  test('[widecolumn-t93] orders keys by their UTF-8 bytes', async () => {
     const db = WidecolumnMemory.create('order').configure({}).attach();
     await db.connect();
     await db.createTable('t', ['f']);

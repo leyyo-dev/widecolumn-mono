@@ -43,6 +43,8 @@ databases speak it natively, and Cassandra holds it in a table of fixed shape
 (`PRIMARY KEY ((key), family, qualifier)`), so a row is one partition and its write is atomic. A
 cell holds text or bytes; encoding numbers or JSON is left to the application.
 
+**widecolumn-u10**
+
 ## HBase without a Node.js client (2026-11-07)
 
 **Situation.** A company runs HBase for years of event logs and wants a Node.js service to read
@@ -69,6 +71,8 @@ build. A real HBase server has not run it yet (todo [8], `acc`): the `dajobe/hba
 start on an arm64 machine, so the statuses HBase gives for an unknown family and an empty scan are
 what the fake assumes.
 
+**widecolumn-u11**
+
 ## A scan that is refused where the keys have no order (2026-11-07)
 
 **Situation.** A developer writes `scan('users', { prefix: 'user-' })` against Cassandra. Its
@@ -87,6 +91,8 @@ sets it to `false`, and the base refuses `scan` before anything is sent, with a 
 
 - The wrong access pattern fails at the first call, on a developer machine, not under load.
 - Code that must run on several databases can check `db.hasScan` and choose another path.
+
+**widecolumn-u12**
 
 ## One set of errors for every wide-column database (2026-11-07, 429 since 2026-11-15)
 
@@ -121,6 +127,8 @@ try {
 - Throttling is a 429 in every Leyyo package (the user's decision of 2026-11-15), so a gateway or
   a client sees the same status whatever database is behind.
 
+**widecolumn-u13**
+
 ## A memory database and a suite every driver passes (2026-11-07)
 
 **Situation.** A team wants unit tests for code that writes rows, without a Cassandra cluster on
@@ -149,6 +157,8 @@ widecolumnSuite(2, {
 - Bigtable has passed it only on the emulator, Azure only on Azurite and Cassandra only on
   ScyllaDB; real accounts are still to come (todo [7], `acc`).
 
+**widecolumn-u14**
+
 ## Reads that never run without an end (2026-11-07, wide rows since 2026-11-15)
 
 **Situation.** A `scan` with a large `limit`, or a CQL query without one, reads millions of rows
@@ -167,6 +177,8 @@ Cassandra's `execute` reads every page up to `executeMaxRows` and fails with
 
 - No silent cut: a result is complete or the call fails.
 - One option name for the same limit on every database; `0` turns a limit off.
+
+**widecolumn-u15**
 
 ## Named connections in the lifecycle (2026-11-07)
 
@@ -197,6 +209,8 @@ class ProfileService {
 - A connection named `profiles` reads `WIDECOLUMN_CASSANDRA_PROFILES_*`; nothing connects before
   bootstrap.
 
+**widecolumn-u16**
+
 ## Versions, TTL and conditional writes (planned, todo [1], [2], [3])
 
 **Situation.** Wide-column databases can keep older versions of a cell, expire cells and update
@@ -207,6 +221,8 @@ reached through `native`.
 live per cell or family (todo [2], not on Azure, which has none); `increment` and check-and-put
 on the databases that have them (todo [3]). Until then `native` gives each library's own calls.
 
+**widecolumn-u17**
+
 ## Many rows at once (planned, todo [4], [5], [6])
 
 **Situation.** Loading a feed of thousands of rows one `put` at a time, or reading a large range
@@ -215,6 +231,8 @@ up to `limit` and then starting again, is slow.
 **What is planned.** `findMany(table, keys)` where the database has a multi-get (todo [4]), large
 scans as a stream or page by page (todo [5]) and bulk writes of many rows in one call (todo [6]).
 Today a large range is read in parts, starting each after the last key.
+
+**widecolumn-u18**
 
 ## Locks across processes: `putIf` and `deleteIf` (2026-11-20)
 
@@ -232,6 +250,8 @@ HBase's check-and-put, an Azure ETag.
 
 **What it brings.** One code for a lock on four databases, tested by one shared suite; the lease of
 `@leyyo/widecolumn-migrate` is built on it.
+
+**widecolumn-u19**
 
 ## Migrations and seeds of a wide column database: `@leyyo/widecolumn-migrate` (2026-11-20)
 
@@ -252,3 +272,5 @@ tables and Cassandra's indexes and views shipped with the code.
 **Why it is shaped this way.** CQL files only on Cassandra and steps in code everywhere (the user,
 2026-11-20): Bigtable, HBase and Azure Tables have no statement language and no secondary indexes.
 The lease needed an atomic conditional write in the base API, so every driver got one natively.
+
+**widecolumn-u20**

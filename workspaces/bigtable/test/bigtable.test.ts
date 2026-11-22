@@ -36,7 +36,7 @@ afterEach(() => {
   widecolumns.$testReset();
 });
 
-describe.skipIf(instance === undefined || endpoint === undefined)('[2] Bigtable emulator', () => {
+describe.skipIf(instance === undefined || endpoint === undefined)('Bigtable emulator', () => {
   widecolumnSuite(2, {
     attach: (name) => WidecolumnBigtable.create(name).configure(options).attach(),
     gaps: {
@@ -45,14 +45,14 @@ describe.skipIf(instance === undefined || endpoint === undefined)('[2] Bigtable 
   });
 });
 
-describe.skipIf(instance === undefined || endpoint !== undefined)('[3] Bigtable', () => {
+describe.skipIf(instance === undefined || endpoint !== undefined)('Bigtable', () => {
   widecolumnSuite(3, {
     attach: (name) => WidecolumnBigtable.create(name).configure(options).attach(),
   });
 });
 
-describe('[4.1] Bigtable without a server', () => {
-  test('[4.1.1] maps the gRPC status codes', () => {
+describe('Bigtable without a server', () => {
+  test('[widecolumn-t96] maps the gRPC status codes', () => {
     const db = WidecolumnBigtable.create('errors')
       .configure({ projectId: 'p', instanceId: 'i' })
       .attach();
@@ -77,13 +77,13 @@ describe('[4.1] Bigtable without a server', () => {
   });
 });
 
-describe('[4.2] config', () => {
+describe('config', () => {
   afterEach(() => {
     config.$testReset();
     vi.unstubAllEnvs();
   });
 
-  test('[4.2.1] reads WIDECOLUMN_BIGTABLE_*, the variables of the Google library as aliases', () => {
+  test('[widecolumn-t97] reads WIDECOLUMN_BIGTABLE_*, the variables of the Google library as aliases', () => {
     vi.stubEnv('GOOGLE_CLOUD_PROJECT', 'from-google');
     vi.stubEnv('BIGTABLE_EMULATOR_HOST', 'localhost:8086');
     vi.stubEnv('WIDECOLUMN_BIGTABLE_PROJECT_ID', 'own');
@@ -100,7 +100,7 @@ describe('[4.2] config', () => {
     });
   });
 
-  test('[4.2.2] the credential fields of @leyyo/cloud-gcp are read under WIDECOLUMN_BIGTABLE_*', () => {
+  test('[widecolumn-t98] the credential fields of @leyyo/cloud-gcp are read under WIDECOLUMN_BIGTABLE_*', () => {
     vi.stubEnv('WIDECOLUMN_BIGTABLE_INSTANCE_ID', 'profiles');
     vi.stubEnv('WIDECOLUMN_BIGTABLE_CREDENTIALS_JSON', '{"type":"service_account"}');
     vi.stubEnv(
@@ -116,8 +116,8 @@ describe('[4.2] config', () => {
   });
 });
 
-describe('[4.3] sealed fields', () => {
-  test('[4.3.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
+describe('sealed fields', () => {
+  test('[widecolumn-t99] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
     const sealed = registry
       .decoratorsOf(WidecolumnBigtableConfig, { def: registry.get(Sealed) })
       .map((e) => e.member)
@@ -133,7 +133,7 @@ describe('[4.3] sealed fields', () => {
   });
 });
 
-describe('[4.4] credentials', () => {
+describe('credentials', () => {
   afterEach(() => {
     widecolumns.$testReset();
     vi.unstubAllEnvs();
@@ -163,7 +163,7 @@ describe('[4.4] credentials', () => {
     return authOf.mock.calls.length > 0;
   };
 
-  test('[4.4.1] asks @leyyo/cloud-gcp only when the options name a source', async () => {
+  test('[widecolumn-t100] asks @leyyo/cloud-gcp only when the options name a source', async () => {
     assert.equal(await askedOf({}), false);
     assert.equal(
       await askedOf({ impersonateServiceAccount: 'tables@velo.iam.gserviceaccount.com' }),
@@ -171,7 +171,7 @@ describe('[4.4] credentials', () => {
     );
   });
 
-  test('[4.4.2] a login of .native(...) and the emulator never ask it', async () => {
+  test('[widecolumn-t101] a login of .native(...) and the emulator never ask it', async () => {
     const source = { credentialsJson: '{"type":"service_account"}' };
     const own = { getRequestHeaders: () => Promise.resolve(new Headers()) };
     assert.equal(await askedOf(source, { authClient: own }), false);
@@ -179,7 +179,7 @@ describe('[4.4] credentials', () => {
     assert.equal(await askedOf(source), false);
   });
 
-  test('[4.4.3] credentials that are not a JSON object fail at connect', async () => {
+  test('[widecolumn-t102] credentials that are not a JSON object fail at connect', async () => {
     vi.spyOn(
       WidecolumnBigtable.prototype as unknown as { check: () => Promise<void> },
       'check',

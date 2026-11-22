@@ -13,7 +13,7 @@ export interface WidecolumnSuiteTarget {
   /** Creates an attached, unopened connection; the name is unique per call. */
   readonly attach: (name: string) => WidecolumnBase;
   /**
-   * Tests the target cannot pass, by their id within the file (`'4.2'` for `[2.4.2]`), with the
+   * Tests the target cannot pass, by the key the suite gives them (`'4.2'`), with the
    * reason; for databases or emulators that differ. They are skipped.
    */
   readonly gaps?: Readonly<Record<string, string>>;
@@ -26,8 +26,7 @@ export interface WidecolumnSuiteTarget {
  * opens the connection, works on tables of its own (families `profile` and `stats`), drops them
  * and closes the connection at the end. The scan tests run only where `hasScan` is `true`.
  */
-export function widecolumnSuite(file: number, target: WidecolumnSuiteTarget): void {
-  const n = String(file);
+export function widecolumnSuite(_file: number, target: WidecolumnSuiteTarget): void {
   const suffix = `${String(process.pid)}${String(Date.now())}`;
   // Letters and digits only: the one form every database takes for a table name.
   const table = `leyyosuite${suffix}`;
@@ -58,8 +57,8 @@ export function widecolumnSuite(file: number, target: WidecolumnSuiteTarget): vo
     }
   }, timeoutMs);
 
-  describe(`[${n}.1] tables`, () => {
-    test('1.1')(`[${n}.1.1] creating a table that exists changes nothing`, async () => {
+  describe(`tables`, () => {
+    test('1.1')(`[widecolumn-t35] creating a table that exists changes nothing`, async () => {
       await db.put(table, 'kept', { profile: { name: 'kept' } });
       await db.createTable(table, ['profile', 'stats']);
       testMatch.same(await db.find(table, 'kept'), {
@@ -68,7 +67,7 @@ export function widecolumnSuite(file: number, target: WidecolumnSuiteTarget): vo
       });
     });
 
-    test('1.2')(`[${n}.1.2] drops a table, and a missing one quietly`, async () => {
+    test('1.2')(`[widecolumn-t36] drops a table, and a missing one quietly`, async () => {
       const other = `${table}x`;
       await db.createTable(other, ['profile']);
       await db.dropTable(other);
@@ -77,8 +76,8 @@ export function widecolumnSuite(file: number, target: WidecolumnSuiteTarget): vo
     });
   });
 
-  describe(`[${n}.2] put and find`, () => {
-    test('2.1')(`[${n}.2.1] writes cells and reads them back as text`, async () => {
+  describe(`put and find`, () => {
+    test('2.1')(`[widecolumn-t37] writes cells and reads them back as text`, async () => {
       await db.put(table, 'user-1', {
         profile: { name: 'Ada', city: 'London' },
         stats: { visits: '3' },
@@ -89,27 +88,30 @@ export function widecolumnSuite(file: number, target: WidecolumnSuiteTarget): vo
       });
     });
 
-    test('2.2')(`[${n}.2.2] a missing row is undefined`, async () => {
+    test('2.2')(`[widecolumn-t38] a missing row is undefined`, async () => {
       assert.equal(await db.find(table, 'missing'), undefined);
     });
 
-    test('2.3')(`[${n}.2.3] keeps bytes as they are`, async () => {
+    test('2.3')(`[widecolumn-t39] keeps bytes as they are`, async () => {
       const bytes = Uint8Array.from([0, 1, 254, 255]);
       await db.put(table, 'bytes', { stats: { raw: bytes } });
       const row = await db.find(table, 'bytes', { as: 'bytes' });
       testMatch.same(row?.cells['stats']?.['raw'], bytes);
     });
 
-    test('2.4')(`[${n}.2.4] a put adds to the row and overwrites only its own cells`, async () => {
-      await db.put(table, 'user-2', { profile: { name: 'Bob', city: 'Paris' } });
-      await db.put(table, 'user-2', { profile: { city: 'Rome' }, stats: { visits: '1' } });
-      testMatch.same(await db.find(table, 'user-2'), {
-        key: 'user-2',
-        cells: { profile: { name: 'Bob', city: 'Rome' }, stats: { visits: '1' } },
-      });
-    });
+    test('2.4')(
+      `[widecolumn-t40] a put adds to the row and overwrites only its own cells`,
+      async () => {
+        await db.put(table, 'user-2', { profile: { name: 'Bob', city: 'Paris' } });
+        await db.put(table, 'user-2', { profile: { city: 'Rome' }, stats: { visits: '1' } });
+        testMatch.same(await db.find(table, 'user-2'), {
+          key: 'user-2',
+          cells: { profile: { name: 'Bob', city: 'Rome' }, stats: { visits: '1' } },
+        });
+      },
+    );
 
-    test('2.5')(`[${n}.2.5] reads only the families and columns asked for`, async () => {
+    test('2.5')(`[widecolumn-t41] reads only the families and columns asked for`, async () => {
       testMatch.same(await db.find(table, 'user-1', { columns: ['stats'] }), {
         key: 'user-1',
         cells: { stats: { visits: '3' } },
@@ -121,7 +123,7 @@ export function widecolumnSuite(file: number, target: WidecolumnSuiteTarget): vo
       assert.equal(await db.find(table, 'user-1', { columns: ['profile:missing'] }), undefined);
     });
 
-    test('2.6')(`[${n}.2.6] keeps keys and values of any characters`, async () => {
+    test('2.6')(`[widecolumn-t42] keeps keys and values of any characters`, async () => {
       const key = 'ü/ş #?%:é 1';
       await db.put(table, key, { profile: { 'na/me #?': 'Çağ ✓' } });
       testMatch.same(await db.find(table, key), {
@@ -131,8 +133,8 @@ export function widecolumnSuite(file: number, target: WidecolumnSuiteTarget): vo
     });
   });
 
-  describe(`[${n}.3] delete`, () => {
-    test('3.1')(`[${n}.3.1] deletes a column and a family`, async () => {
+  describe(`delete`, () => {
+    test('3.1')(`[widecolumn-t43] deletes a column and a family`, async () => {
       await db.put(table, 'user-3', {
         profile: { name: 'Cem', city: 'Izmir' },
         stats: { visits: '7' },
@@ -149,7 +151,7 @@ export function widecolumnSuite(file: number, target: WidecolumnSuiteTarget): vo
       });
     });
 
-    test('3.2')(`[${n}.3.2] deletes a row, and a missing one quietly`, async () => {
+    test('3.2')(`[widecolumn-t44] deletes a row, and a missing one quietly`, async () => {
       await db.delete(table, 'user-3');
       assert.equal(await db.find(table, 'user-3'), undefined);
       await db.delete(table, 'user-3');
@@ -157,7 +159,7 @@ export function widecolumnSuite(file: number, target: WidecolumnSuiteTarget): vo
     });
   });
 
-  describe(`[${n}.4] scan`, () => {
+  describe(`scan`, () => {
     const keys = ['a-1', 'a-2', 'a-3', 'b-1', 'b-2', 'c-1'];
 
     beforeAll(async () => {
@@ -185,11 +187,11 @@ export function widecolumnSuite(file: number, target: WidecolumnSuiteTarget): vo
       });
     };
 
-    scanTest('4.1', `[${n}.4.1] reads every row in key order`, async () => {
+    scanTest('4.1', `[widecolumn-t45] reads every row in key order`, async () => {
       testMatch.same(keysOf(await db.scan(scanned)), keys);
     });
 
-    scanTest('4.2', `[${n}.4.2] reads the rows of a prefix`, async () => {
+    scanTest('4.2', `[widecolumn-t46] reads the rows of a prefix`, async () => {
       const rows = await db.scan(scanned, { prefix: 'b-' });
       testMatch.same(rows, [
         { key: 'b-1', cells: { profile: { name: 'b-1' }, stats: { first: 'yes' } } },
@@ -197,17 +199,21 @@ export function widecolumnSuite(file: number, target: WidecolumnSuiteTarget): vo
       ]);
     });
 
-    scanTest('4.3', `[${n}.4.3] reads a range, the end left out, up to the limit`, async () => {
-      testMatch.same(keysOf(await db.scan(scanned, { start: 'a-2', end: 'b-2' })), [
-        'a-2',
-        'a-3',
-        'b-1',
-      ]);
-      testMatch.same(keysOf(await db.scan(scanned, { start: 'a-2', limit: 2 })), ['a-2', 'a-3']);
-      testMatch.same(keysOf(await db.scan(scanned, { end: 'a-3' })), ['a-1', 'a-2']);
-    });
+    scanTest(
+      '4.3',
+      `[widecolumn-t47] reads a range, the end left out, up to the limit`,
+      async () => {
+        testMatch.same(keysOf(await db.scan(scanned, { start: 'a-2', end: 'b-2' })), [
+          'a-2',
+          'a-3',
+          'b-1',
+        ]);
+        testMatch.same(keysOf(await db.scan(scanned, { start: 'a-2', limit: 2 })), ['a-2', 'a-3']);
+        testMatch.same(keysOf(await db.scan(scanned, { end: 'a-3' })), ['a-1', 'a-2']);
+      },
+    );
 
-    scanTest('4.4', `[${n}.4.4] leaves out rows without the columns asked for`, async () => {
+    scanTest('4.4', `[widecolumn-t48] leaves out rows without the columns asked for`, async () => {
       const rows = await db.scan(scanned, { columns: ['stats:first'], limit: 2 });
       testMatch.same(rows, [
         { key: 'a-1', cells: { stats: { first: 'yes' } } },
@@ -215,11 +221,11 @@ export function widecolumnSuite(file: number, target: WidecolumnSuiteTarget): vo
       ]);
     });
 
-    scanTest('4.5', `[${n}.4.5] a prefix without rows gives none`, async () => {
+    scanTest('4.5', `[widecolumn-t49] a prefix without rows gives none`, async () => {
       testMatch.same(await db.scan(scanned, { prefix: 'z' }), []);
     });
 
-    test('4.6')(`[${n}.4.6] a database without key order refuses scan`, async (ctx) => {
+    test('4.6')(`[widecolumn-t50] a database without key order refuses scan`, async (ctx) => {
       if (db.hasScan) {
         ctx.skip();
         return;
@@ -228,18 +234,18 @@ export function widecolumnSuite(file: number, target: WidecolumnSuiteTarget): vo
     });
   });
 
-  describe(`[${n}.5] errors`, () => {
-    test('5.1')(`[${n}.5.1] an unknown table is WidecolumnQueryError`, async () => {
+  describe(`errors`, () => {
+    test('5.1')(`[widecolumn-t51] an unknown table is WidecolumnQueryError`, async () => {
       const missing = `${table}missing`;
       await assert.rejects(db.find(missing, 'a'), WidecolumnQueryError);
       await assert.rejects(db.put(missing, 'a', { profile: { name: 'x' } }), WidecolumnQueryError);
     });
 
-    test('5.2')(`[${n}.5.2] an unknown family is WidecolumnQueryError`, async () => {
+    test('5.2')(`[widecolumn-t52] an unknown family is WidecolumnQueryError`, async () => {
       await assert.rejects(db.put(table, 'a', { missing: { name: 'x' } }), WidecolumnQueryError);
     });
 
-    test('5.3')(`[${n}.5.3] the error names the connection and the operation`, async () => {
+    test('5.3')(`[widecolumn-t53] the error names the connection and the operation`, async () => {
       const error = await db.find(`${table}missing`, 'a').then(
         () => undefined,
         (e: unknown) => e,
@@ -252,15 +258,18 @@ export function widecolumnSuite(file: number, target: WidecolumnSuiteTarget): vo
     });
   });
 
-  describe(`[${n}.6] connection`, () => {
-    test('6.1')(`[${n}.6.1] answers ping and gives the native client while open`, async () => {
-      await db.ping();
-      assert.equal(db.isConnected, true);
-      assert.notEqual(db.native, undefined);
-    });
+  describe(`connection`, () => {
+    test('6.1')(
+      `[widecolumn-t54] answers ping and gives the native client while open`,
+      async () => {
+        await db.ping();
+        assert.equal(db.isConnected, true);
+        assert.notEqual(db.native, undefined);
+      },
+    );
 
     test('6.2')(
-      `[${n}.6.2] a closed connection runs nothing and has no native client`,
+      `[widecolumn-t55] a closed connection runs nothing and has no native client`,
       async () => {
         const other = target.attach(`suite-${suffix}-closed`);
         await other.connect();
@@ -277,7 +286,7 @@ export function widecolumnSuite(file: number, target: WidecolumnSuiteTarget): vo
     );
   });
 
-  describe(`[${n}.8] conditional writes`, () => {
+  describe(`conditional writes`, () => {
     // The lease of a migration run of Velo's catalog: one cell that names its holder.
     const lease = (holder: string | undefined): { column: string; value: string | undefined } => ({
       column: 'profile:holder',
@@ -285,7 +294,7 @@ export function widecolumnSuite(file: number, target: WidecolumnSuiteTarget): vo
     });
 
     test('8.1')(
-      `[${n}.8.1] putIf on a missing cell writes once; a second taker is refused`,
+      `[widecolumn-t56] putIf on a missing cell writes once; a second taker is refused`,
       async () => {
         assert.equal(
           await db.putIf(table, 'lease-1', lease(undefined), {
@@ -305,31 +314,37 @@ export function widecolumnSuite(file: number, target: WidecolumnSuiteTarget): vo
       },
     );
 
-    test('8.2')(`[${n}.8.2] putIf on the value read writes; a stale value is refused`, async () => {
-      await db.put(table, 'lease-2', { profile: { holder: 'pod-a' }, stats: { until: '100' } });
-      assert.equal(
-        await db.putIf(table, 'lease-2', lease('pod-a'), { profile: { holder: 'pod-b' } }),
-        true,
-      );
-      assert.equal(
-        await db.putIf(table, 'lease-2', lease('pod-a'), { profile: { holder: 'pod-c' } }),
-        false,
-      );
-      testMatch.same(await db.find(table, 'lease-2'), {
-        key: 'lease-2',
-        cells: { profile: { holder: 'pod-b' }, stats: { until: '100' } },
-      });
-    });
+    test('8.2')(
+      `[widecolumn-t57] putIf on the value read writes; a stale value is refused`,
+      async () => {
+        await db.put(table, 'lease-2', { profile: { holder: 'pod-a' }, stats: { until: '100' } });
+        assert.equal(
+          await db.putIf(table, 'lease-2', lease('pod-a'), { profile: { holder: 'pod-b' } }),
+          true,
+        );
+        assert.equal(
+          await db.putIf(table, 'lease-2', lease('pod-a'), { profile: { holder: 'pod-c' } }),
+          false,
+        );
+        testMatch.same(await db.find(table, 'lease-2'), {
+          key: 'lease-2',
+          cells: { profile: { holder: 'pod-b' }, stats: { until: '100' } },
+        });
+      },
+    );
 
-    test('8.3')(`[${n}.8.3] deleteIf deletes only while the cell holds the value`, async () => {
-      await db.put(table, 'lease-3', { profile: { holder: 'pod-a' } });
-      assert.equal(await db.deleteIf(table, 'lease-3', lease('pod-b')), false);
-      assert.notEqual(await db.find(table, 'lease-3'), undefined);
-      assert.equal(await db.deleteIf(table, 'lease-3', lease('pod-a')), true);
-      assert.equal(await db.find(table, 'lease-3'), undefined);
-    });
+    test('8.3')(
+      `[widecolumn-t58] deleteIf deletes only while the cell holds the value`,
+      async () => {
+        await db.put(table, 'lease-3', { profile: { holder: 'pod-a' } });
+        assert.equal(await db.deleteIf(table, 'lease-3', lease('pod-b')), false);
+        assert.notEqual(await db.find(table, 'lease-3'), undefined);
+        assert.equal(await db.deleteIf(table, 'lease-3', lease('pod-a')), true);
+        assert.equal(await db.find(table, 'lease-3'), undefined);
+      },
+    );
 
-    test('8.4')(`[${n}.8.4] of many takers at once, one wins`, async () => {
+    test('8.4')(`[widecolumn-t59] of many takers at once, one wins`, async () => {
       const won = await Promise.all(
         ['pod-a', 'pod-b', 'pod-c', 'pod-d'].map((holder) =>
           db.putIf(table, 'lease-4', lease(undefined), { profile: { holder } }),
@@ -339,7 +354,7 @@ export function widecolumnSuite(file: number, target: WidecolumnSuiteTarget): vo
     });
 
     test('8.5')(
-      `[${n}.8.5] a check of a family, deleteIf on a missing cell, or putIf on a missing cell it does not write is a developer error`,
+      `[widecolumn-t60] a check of a family, deleteIf on a missing cell, or putIf on a missing cell it does not write is a developer error`,
       async () => {
         const codeOf = async (work: Promise<unknown>): Promise<unknown> => {
           try {

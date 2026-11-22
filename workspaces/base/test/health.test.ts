@@ -21,8 +21,8 @@ afterEach(async () => {
   await testResets.$testRun();
 });
 
-describe('[5.1] health checks', () => {
-  test('[5.1.1] every connection gets a non-critical check in the health checks of the core', async () => {
+describe('health checks', () => {
+  test('[widecolumn-t88] every connection gets a non-critical check in the health checks of the core', async () => {
     const infra = testTool.infra();
     config.load({ sources: [testTool.source()] });
     const main = FakeDatabase.create('main').configure({}).attach();
@@ -37,11 +37,11 @@ describe('[5.1] health checks', () => {
     await host.close();
   });
 
-  test('[5.1.2] ping fails on a closed connection', async () => {
+  test('[widecolumn-t89] ping fails on a closed connection', async () => {
     const db = FakeDatabase.create('closed').configure({}).attach();
     await assert.rejects(db.ping(), WidecolumnUnavailableError);
   });
-  test('[5.1.6] a refused right, a timeout or throttling fails that call only; the connection stays up', async () => {
+  test('[widecolumn-t90] a refused right, a timeout or throttling fails that call only; the connection stays up', async () => {
     config.load({ sources: [testTool.source()] });
     const cache = FakeDatabase.create('cache').configure({}).optional().attach();
     const host = new WidecolumnHost();

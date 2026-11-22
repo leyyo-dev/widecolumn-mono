@@ -27,7 +27,7 @@ import { FakeHbaseServer } from './fake-server.ts';
 const env = testTool.envOf('WIDECOLUMN_HBASE');
 const url = env['url'];
 
-describe.skipIf(url === undefined)('[2] HBase server', () => {
+describe.skipIf(url === undefined)('HBase server', () => {
   beforeAll(() => {
     AxiosProvider.create().client({ timeoutMs: 30_000 }).attach();
   });
@@ -49,7 +49,7 @@ describe.skipIf(url === undefined)('[2] HBase server', () => {
   });
 });
 
-describe.skipIf(url !== undefined)('[3] HBase on a fake REST server', () => {
+describe.skipIf(url !== undefined)('HBase on a fake REST server', () => {
   let server: FakeHbaseServer;
 
   beforeAll(() => {
@@ -64,12 +64,12 @@ describe.skipIf(url !== undefined)('[3] HBase on a fake REST server', () => {
     attach: (name) => WidecolumnHbase.create(name).configure({ url: 'http://hbase:8080' }).attach(),
   });
 
-  describe('[3.7] requests', () => {
+  describe('requests', () => {
     afterEach(() => {
       widecolumns.$testReset();
     });
 
-    test('[3.7.1] sends keys and columns encoded, values in Base64, and no correlation id', async () => {
+    test('[widecolumn-t119] sends keys and columns encoded, values in Base64, and no correlation id', async () => {
       const db = WidecolumnHbase.create('requests')
         .configure({ url: 'http://hbase:8080', namespace: 'app' })
         .attach();
@@ -97,7 +97,7 @@ describe.skipIf(url !== undefined)('[3] HBase on a fake REST server', () => {
       assert.ok(!headers.includes('correlation-id'));
     });
 
-    test('[3.7.2] maps the exceptions named in the answer, then the HTTP status', async () => {
+    test('[widecolumn-t120] maps the exceptions named in the answer, then the HTTP status', async () => {
       const db = WidecolumnHbase.create('errors').configure({ url: 'http://hbase:8080' }).attach();
       await db.connect();
       const cases: [number, string, abstract new (...args: never[]) => object][] = [
@@ -120,7 +120,7 @@ describe.skipIf(url !== undefined)('[3] HBase on a fake REST server', () => {
       }
     });
 
-    test('[3.7.3] the user and the password of the options go as Basic auth', async () => {
+    test('[widecolumn-t121] the user and the password of the options go as Basic auth', async () => {
       const db = WidecolumnHbase.create('basic')
         .configure({ url: 'http://hbase:8080', user: 'ada', password: 'secret' })
         .attach();
@@ -130,7 +130,7 @@ describe.skipIf(url !== undefined)('[3] HBase on a fake REST server', () => {
       assert.equal(auth, `Basic ${Buffer.from('ada:secret').toString('base64')}`);
     });
 
-    test('[3.7.4] a request over its timeout fails that call; only a network failure is unavailable', () => {
+    test('[widecolumn-t122] a request over its timeout fails that call; only a network failure is unavailable', () => {
       const db = WidecolumnHbase.create('timeouts')
         .configure({ url: 'http://hbase:8080' })
         .attach();
@@ -138,7 +138,7 @@ describe.skipIf(url !== undefined)('[3] HBase on a fake REST server', () => {
       assert.ok(db.mapError(new HttpClientNetworkError()) instanceof WidecolumnUnavailableError);
     });
 
-    test('[3.7.5] putIf and deleteIf send check-and-put and check-and-delete, the check cell last', async () => {
+    test('[widecolumn-t123] putIf and deleteIf send check-and-put and check-and-delete, the check cell last', async () => {
       const db = WidecolumnHbase.create('checks').configure({ url: 'http://hbase:8080' }).attach();
       await db.connect();
       await db.createTable('locks', ['lease', 'meta']);
@@ -201,7 +201,7 @@ describe.skipIf(url !== undefined)('[3] HBase on a fake REST server', () => {
       assert.equal(await db.find('locks', 'job'), undefined);
     });
 
-    test('[3.7.6] a missing cell that putIf does not write is a developer error', async () => {
+    test('[widecolumn-t124] a missing cell that putIf does not write is a developer error', async () => {
       const db = WidecolumnHbase.create('missing').configure({ url: 'http://hbase:8080' }).attach();
       await db.connect();
       await db.createTable('locks', ['lease', 'meta']);
@@ -218,14 +218,14 @@ describe.skipIf(url !== undefined)('[3] HBase on a fake REST server', () => {
   });
 });
 
-describe('[4.1] config', () => {
+describe('config', () => {
   afterEach(() => {
     widecolumns.$testReset();
     config.$testReset();
     vi.unstubAllEnvs();
   });
 
-  test('[4.1.1] the main connection reads WIDECOLUMN_HBASE_*, another name its own keys', () => {
+  test('[widecolumn-t125] the main connection reads WIDECOLUMN_HBASE_*, another name its own keys', () => {
     vi.stubEnv('WIDECOLUMN_HBASE_URL', 'http://hbase:8080');
     vi.stubEnv('WIDECOLUMN_HBASE_NAMESPACE', 'app');
     vi.stubEnv('WIDECOLUMN_HBASE_TIMEOUT_MS', '2000');
@@ -248,8 +248,8 @@ describe('[4.1] config', () => {
   });
 });
 
-describe('[4.2] sealed fields', () => {
-  test('[4.2.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
+describe('sealed fields', () => {
+  test('[widecolumn-t126] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
     const sealed = registry
       .decoratorsOf(WidecolumnHbaseConfig, { def: registry.get(Sealed) })
       .map((e) => e.member)

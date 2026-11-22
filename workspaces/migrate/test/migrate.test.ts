@@ -62,8 +62,8 @@ afterEach(async () => {
   rmSync(appDir, { recursive: true, force: true });
 });
 
-describe('[1.1] migrations of a wide column connection', () => {
-  test('[1.1.1] steps in code run once, by version, recorded in the history row', async () => {
+describe('migrations of a wide column connection', () => {
+  test('[widecolumn-t127] steps in code run once, by version, recorded in the history row', async () => {
     const db = await memory();
     const ran: string[] = [];
     ridesMigration(ran, 2);
@@ -86,7 +86,7 @@ describe('[1.1] migrations of a wide column connection', () => {
     assert.equal(await db.find(WIDECOLUMN_MIGRATE_TABLE, 'lease'), undefined);
   });
 
-  test('[1.1.2] the lease of a process that died is taken once its time is up; a long wait fails', async () => {
+  test('[widecolumn-t128] the lease of a process that died is taken once its time is up; a long wait fails', async () => {
     vi.useFakeTimers();
     const db = await memory();
     await db.createTable(WIDECOLUMN_MIGRATE_TABLE, ['step', 'lease']);
@@ -108,7 +108,7 @@ describe('[1.1] migrations of a wide column connection', () => {
     assert.ok((await waiting) instanceof MigrateLockTimeoutError);
   });
 
-  test('[1.1.3] seeds of DEPLOY_ENV on the connections named, and the tasks of the area', async () => {
+  test('[widecolumn-t129] seeds of DEPLOY_ENV on the connections named, and the tasks of the area', async () => {
     await memory();
     const fleet = await memory('fleet');
     const seeded: string[] = [];
@@ -130,7 +130,7 @@ describe('[1.1] migrations of a wide column connection', () => {
     assert.ok(tasks.find('widecolumn.seed') !== undefined);
   });
 
-  test('[1.1.4] a CQL file on a connection that runs no CQL is a developer error', async () => {
+  test('[widecolumn-t130] a CQL file on a connection that runs no CQL is a developer error', async () => {
     await memory();
     write('migrations/memory/main/V001__rides.cql', 'CREATE TABLE rides (id text PRIMARY KEY);');
     // Files are read on Cassandra only: here the file is no step at all.
@@ -138,8 +138,8 @@ describe('[1.1] migrations of a wide column connection', () => {
   });
 });
 
-describe('[1.2] CQL files', () => {
-  test('[1.2.1] statements are cut at ; outside quotes, comments and batches', () => {
+describe('CQL files', () => {
+  test('[widecolumn-t131] statements are cut at ; outside quotes, comments and batches', () => {
     testMatch.same(
       cqlSplitter.split(`-- the rides of the fleet
 CREATE TABLE IF NOT EXISTS rides (id text PRIMARY KEY, note text);
@@ -162,7 +162,7 @@ APPLY BATCH;
 const env = testTool.envOf('WIDECOLUMN_CASSANDRA');
 const points = env['contactPoints'];
 
-describe.skipIf(points === undefined)('[1.3] Cassandra', () => {
+describe.skipIf(points === undefined)('Cassandra', () => {
   const keyspace = env['keyspace'] ?? 'leyyo_test';
   const options = {
     contactPoints: (points ?? 'localhost').split(';').map((i) => i.trim()),
@@ -170,7 +170,7 @@ describe.skipIf(points === undefined)('[1.3] Cassandra', () => {
     keyspace,
   };
 
-  test('[1.3.1] CQL files and steps in code run by version, with a checksum; a changed file stops the run', async () => {
+  test('[widecolumn-t132] CQL files and steps in code run by version, with a checksum; a changed file stops the run', async () => {
     const client = new cassandra.Client({
       contactPoints: [...options.contactPoints],
       localDataCenter: options.localDataCenter,

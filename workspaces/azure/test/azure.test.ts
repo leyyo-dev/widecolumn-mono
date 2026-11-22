@@ -28,7 +28,7 @@ afterEach(() => {
   widecolumns.$testReset();
 });
 
-describe.skipIf(connectionString === undefined)('[2] Azure Table Storage', () => {
+describe.skipIf(connectionString === undefined)('Azure Table Storage', () => {
   widecolumnSuite(2, {
     attach: (name) =>
       WidecolumnAzure.create(name)
@@ -39,7 +39,7 @@ describe.skipIf(connectionString === undefined)('[2] Azure Table Storage', () =>
   });
 
   test(
-    '[2.7.1] writes and deletes more cells than one transaction takes',
+    '[widecolumn-t22] writes and deletes more cells than one transaction takes',
     { timeout: 60_000 },
     async () => {
       const db = WidecolumnAzure.create('large')
@@ -63,8 +63,8 @@ describe.skipIf(connectionString === undefined)('[2] Azure Table Storage', () =>
   );
 });
 
-describe('[3.1] Azure Table Storage without a server', () => {
-  test('[3.1.1] maps the statuses of the service', () => {
+describe('Azure Table Storage without a server', () => {
+  test('[widecolumn-t23] maps the statuses of the service', () => {
     const db = WidecolumnAzure.create('errors')
       .configure({ connectionString: 'UseDevelopmentStorage=true' })
       .attach();
@@ -89,7 +89,7 @@ describe('[3.1] Azure Table Storage without a server', () => {
     assert.ok(db.mapError(aborted) instanceof WidecolumnTimeoutError);
   });
 
-  test('[3.1.2] a put splits its transactions by 100 actions and by 4 MiB of payload', async () => {
+  test('[widecolumn-t24] a put splits its transactions by 100 actions and by 4 MiB of payload', async () => {
     const proto = WidecolumnAzure.prototype as unknown as {
       open(): Promise<unknown>;
       shut(native: unknown): Promise<void>;
@@ -130,13 +130,13 @@ describe('[3.1] Azure Table Storage without a server', () => {
   });
 });
 
-describe('[3.2] config', () => {
+describe('config', () => {
   afterEach(() => {
     config.$testReset();
     vi.unstubAllEnvs();
   });
 
-  test('[3.2.1] the main connection reads WIDECOLUMN_AZURE_*, another name its own keys', () => {
+  test('[widecolumn-t25] the main connection reads WIDECOLUMN_AZURE_*, another name its own keys', () => {
     vi.stubEnv('WIDECOLUMN_AZURE_CONNECTION_STRING', 'UseDevelopmentStorage=true');
     vi.stubEnv('WIDECOLUMN_AZURE_TIMEOUT_MS', '4000');
     vi.stubEnv('WIDECOLUMN_AZURE_EVENTS_URL', 'https://acme.table.core.windows.net/?sv=x');
@@ -152,14 +152,14 @@ describe('[3.2] config', () => {
     });
   });
 
-  test('[3.2.2] a connection string or a URL is required', async () => {
+  test('[widecolumn-t26] a connection string or a URL is required', async () => {
     const db = WidecolumnAzure.create('nothing').configure({}).attach();
     await assert.rejects(db.connect(), DeveloperError);
   });
 });
 
-describe('[3.3] sealed fields', () => {
-  test('[3.3.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
+describe('sealed fields', () => {
+  test('[widecolumn-t27] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
     const sealed = registry
       .decoratorsOf(WidecolumnAzureConfig, { def: registry.get(Sealed) })
       .map((e) => e.member)
@@ -179,7 +179,7 @@ describe('[3.3] sealed fields', () => {
   });
 });
 
-describe('[3.4] limits', () => {
+describe('limits', () => {
   afterEach(() => {
     widecolumns.$testReset();
     vi.restoreAllMocks();
@@ -194,7 +194,7 @@ describe('[3.4] limits', () => {
     vi.spyOn(proto, 'shut').mockResolvedValue(undefined);
   };
 
-  test('[3.4.1] maxTables bounds the table clients; the least recently used is dropped and made again on its next use', async () => {
+  test('[widecolumn-t28] maxTables bounds the table clients; the least recently used is dropped and made again on its next use', async () => {
     mockLifecycle();
     const made: string[] = [];
     vi.spyOn(azureTables.TableClient, 'fromConnectionString').mockImplementation(
@@ -217,7 +217,7 @@ describe('[3.4] limits', () => {
     await db.close();
   });
 
-  test('[3.4.2] the transactions of one put share one deadline', async () => {
+  test('[widecolumn-t29] the transactions of one put share one deadline', async () => {
     mockLifecycle();
     const signals: unknown[] = [];
     vi.spyOn(azureTables.TableClient.prototype, 'submitTransaction').mockImplementation(
@@ -239,7 +239,7 @@ describe('[3.4] limits', () => {
     await db.close();
   });
 
-  test('[3.4.3] an answer that cannot be read is a database error, never unavailable', () => {
+  test('[widecolumn-t30] an answer that cannot be read is a database error, never unavailable', () => {
     const db = WidecolumnAzure.create('parse')
       .configure({ connectionString: 'UseDevelopmentStorage=true' })
       .attach();
@@ -249,7 +249,7 @@ describe('[3.4] limits', () => {
     assert.ok(db.mapError(error) instanceof WidecolumnDatabaseError);
   });
 
-  test('[3.4.4] maxTables out of its range is refused at connect', async () => {
+  test('[widecolumn-t31] maxTables out of its range is refused at connect', async () => {
     const db = WidecolumnAzure.create('bad-tables')
       .configure({ connectionString: 'UseDevelopmentStorage=true', maxTables: -1 })
       .attach();
@@ -257,7 +257,7 @@ describe('[3.4] limits', () => {
   });
 });
 
-describe('[3.5] credentials', () => {
+describe('credentials', () => {
   afterEach(() => {
     config.$testReset();
     vi.unstubAllEnvs();
@@ -275,7 +275,7 @@ describe('[3.5] credentials', () => {
 
   const URL = 'https://acme.table.core.windows.net';
 
-  test('[3.5.1] the Entra ID fields of @leyyo/cloud-azure are read under WIDECOLUMN_AZURE_*', () => {
+  test('[widecolumn-t32] the Entra ID fields of @leyyo/cloud-azure are read under WIDECOLUMN_AZURE_*', () => {
     vi.stubEnv('WIDECOLUMN_AZURE_URL', URL);
     vi.stubEnv('WIDECOLUMN_AZURE_TENANT_ID', 'tenant');
     vi.stubEnv('WIDECOLUMN_AZURE_CLIENT_ID', 'app');
@@ -290,7 +290,7 @@ describe('[3.5] credentials', () => {
     });
   });
 
-  test('[3.5.2] the credential of the code, the connection string, a SAS, then Entra ID', () => {
+  test('[widecolumn-t33] the credential of the code, the connection string, a SAS, then Entra ID', () => {
     const named = { name: 'acme', key: 'a2V5' };
     const coded = WidecolumnAzure.create('coded')
       .configure({
@@ -315,7 +315,7 @@ describe('[3.5] credentials', () => {
     assert.equal(accountOf(entra).credential, credential);
   });
 
-  test('[3.5.3] Entra ID options with another credential, or not fitting together, are refused', () => {
+  test('[widecolumn-t34] Entra ID options with another credential, or not fitting together, are refused', () => {
     const repeated = WidecolumnAzure.create('repeated')
       .configure({
         connectionString: 'UseDevelopmentStorage=true',

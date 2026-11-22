@@ -34,8 +34,8 @@ afterEach(() => {
   widecolumns.$testReset();
 });
 
-describe('[3.1] pool', () => {
-  test('[3.1.3] gets a connection typed by its class, and checks the class', () => {
+describe('pool', () => {
+  test('[widecolumn-t61] gets a connection typed by its class, and checks the class', () => {
     const main = FakeDatabase.create('main').configure({}).attach();
     assert.equal(widecolumns.get(FakeDatabase, 'main'), main);
     assert.equal(
@@ -45,8 +45,8 @@ describe('[3.1] pool', () => {
   });
 });
 
-describe('[3.2] setup', () => {
-  test('[3.2.2] each method is called once', () => {
+describe('setup', () => {
+  test('[widecolumn-t62] each method is called once', () => {
     assert.equal(
       testTool.codeOf(() => FakeDatabase.create('a').configure({}).configure({})),
       'leyyo.core.setup.repeated-option',
@@ -57,7 +57,7 @@ describe('[3.2] setup', () => {
     );
   });
 
-  test('[3.2.3] .configure(...) is required; the options are read when the connection opens', async () => {
+  test('[widecolumn-t63] .configure(...) is required; the options are read when the connection opens', async () => {
     assert.equal(
       testTool.codeOf(() => FakeDatabase.create('a').native({}).attach()),
       'leyyo.widecolumn.missing-options',
@@ -68,8 +68,8 @@ describe('[3.2] setup', () => {
   });
 });
 
-describe('[3.3] host', () => {
-  test('[3.3.3] a connection that cannot open stops the bootstrap with a mapped error', async () => {
+describe('host', () => {
+  test('[widecolumn-t64] a connection that cannot open stops the bootstrap with a mapped error', async () => {
     const db = FakeDatabase.create('broken').configure({}).attach();
     db.failOpen = fakeLibraryError('other', 'refused');
     const error = await testTool.rejectionOf(new WidecolumnHost().connect());
@@ -81,8 +81,8 @@ describe('[3.3] host', () => {
   });
 });
 
-describe('[3.4] tables', () => {
-  test('[3.4.1] passes the table and its families to the driver, once each', async () => {
+describe('tables', () => {
+  test('[widecolumn-t65] passes the table and its families to the driver, once each', async () => {
     const db = await opened();
     await db.createTable('users', ['profile', 'stats', 'profile']);
     await db.dropTable('users');
@@ -92,7 +92,7 @@ describe('[3.4] tables', () => {
     ]);
   });
 
-  test('[3.4.2] checks the table name and the families', async () => {
+  test('[widecolumn-t66] checks the table name and the families', async () => {
     const db = await opened();
     assert.equal(
       await testTool.rejectionCodeOf(db.createTable('', ['f'])),
@@ -114,8 +114,8 @@ describe('[3.4] tables', () => {
   });
 });
 
-describe('[3.5] rows', () => {
-  test('[3.5.1] find decodes the values as text, or keeps the bytes', async () => {
+describe('rows', () => {
+  test('[widecolumn-t67] find decodes the values as text, or keeps the bytes', async () => {
     const db = await opened();
     const row = { key: 'k', cells: { f: { q: bytes('Çağ') } } };
     db.native.next = row;
@@ -125,7 +125,7 @@ describe('[3.5] rows', () => {
     assert.equal(await db.find('t', 'other'), undefined);
   });
 
-  test('[3.5.2] find passes the columns and filters the cells again', async () => {
+  test('[widecolumn-t68] find passes the columns and filters the cells again', async () => {
     const db = await opened();
     db.native.next = {
       key: 'k',
@@ -145,7 +145,7 @@ describe('[3.5] rows', () => {
     });
   });
 
-  test('[3.5.3] put encodes text, keeps bytes and skips empty families', async () => {
+  test('[widecolumn-t69] put encodes text, keeps bytes and skips empty families', async () => {
     const db = await opened();
     const raw = Uint8Array.from([1, 2]);
     await db.put('t', 'k', { f: { a: 'ş', b: raw }, g: {} });
@@ -168,7 +168,7 @@ describe('[3.5] rows', () => {
     ]);
   });
 
-  test('[3.5.4] delete passes the row, or its columns', async () => {
+  test('[widecolumn-t70] delete passes the row, or its columns', async () => {
     const db = await opened();
     await db.delete('t', 'k');
     await db.delete('t', 'k', ['f', 'g:q']);
@@ -184,7 +184,7 @@ describe('[3.5] rows', () => {
     ]);
   });
 
-  test('[3.5.5] checks keys, families, qualifiers and columns', async () => {
+  test('[widecolumn-t71] checks keys, families, qualifiers and columns', async () => {
     const db = await opened();
     assert.equal(await testTool.rejectionCodeOf(db.find('t', '')), 'leyyo.widecolumn.invalid-key');
     assert.equal(
@@ -210,7 +210,7 @@ describe('[3.5] rows', () => {
     testMatch.same(db.native.calls, []);
   });
 
-  test('[3.5.6] runs nothing before connect', async () => {
+  test('[widecolumn-t72] runs nothing before connect', async () => {
     const db = FakeDatabase.create().configure({}).attach();
     await assert.rejects(db.find('t', 'k'), WidecolumnUnavailableError);
     await assert.rejects(db.put('t', 'k', { f: { q: 'v' } }), WidecolumnUnavailableError);
@@ -225,8 +225,8 @@ describe('[3.5] rows', () => {
   });
 });
 
-describe('[3.6] scan', () => {
-  test('[3.6.1] passes the range with the default limit', async () => {
+describe('scan', () => {
+  test('[widecolumn-t73] passes the range with the default limit', async () => {
     const db = await opened();
     await db.scan('t');
     await db.scan('t', { prefix: 'a', limit: 5, columns: ['f'] });
@@ -243,7 +243,7 @@ describe('[3.6] scan', () => {
     );
   });
 
-  test('[3.6.2] filters and decodes the rows, and keeps to the limit', async () => {
+  test('[widecolumn-t74] filters and decodes the rows, and keeps to the limit', async () => {
     const db = await opened();
     db.native.next = [
       { key: 'a', cells: { f: { q: bytes('1') } } },
@@ -257,7 +257,7 @@ describe('[3.6] scan', () => {
     ]);
   });
 
-  test('[3.6.3] checks the range and the limit', async () => {
+  test('[widecolumn-t75] checks the range and the limit', async () => {
     const db = await opened();
     assert.equal(
       await testTool.rejectionCodeOf(db.scan('t', { prefix: 'a', start: 'a' })),
@@ -278,15 +278,15 @@ describe('[3.6] scan', () => {
     testMatch.same(db.native.calls, []);
   });
 
-  test('[3.6.4] a database without key order refuses scan', async () => {
+  test('[widecolumn-t76] a database without key order refuses scan', async () => {
     const db = FakeDatabase.create().configure({}).native({ hasScan: false }).attach();
     await db.connect();
     assert.equal(await testTool.rejectionCodeOf(db.scan('t')), 'leyyo.widecolumn.no-scan');
   });
 });
 
-describe('[3.7] errors', () => {
-  test('[3.7.1] maps the errors of the library, the original as the cause', async () => {
+describe('errors', () => {
+  test('[widecolumn-t77] maps the errors of the library, the original as the cause', async () => {
     const db = await opened();
     const original = fakeLibraryError('quota', 'too many requests');
     db.native.next = original;
@@ -299,7 +299,7 @@ describe('[3.7] errors', () => {
     assert.ok(error.$causes.includes(original));
   });
 
-  test('[3.7.2] names the operation of every method', async () => {
+  test('[widecolumn-t78] names the operation of every method', async () => {
     const db = await opened();
     const calls: [string, () => Promise<unknown>][] = [
       ['find', () => db.find('t', 'k')],
@@ -317,7 +317,7 @@ describe('[3.7] errors', () => {
     }
   });
 
-  test('[3.7.3] an unknown error is WidecolumnDatabaseError; an error of the platform stays', () => {
+  test('[widecolumn-t79] an unknown error is WidecolumnDatabaseError; an error of the platform stays', () => {
     const db = FakeDatabase.create().configure({}).attach();
     assert.ok(db.mapError(fakeLibraryError('other')) instanceof WidecolumnDatabaseError);
     assert.equal(db.mapError(fakeLibraryError('other')).params['op'], 'native');
@@ -327,7 +327,7 @@ describe('[3.7] errors', () => {
     assert.equal(db.mapError(developer), developer);
   });
 
-  test('[3.7.4] throttling of the database is a 429, never a 504 or a 503 (2026-11-15)', () => {
+  test('[widecolumn-t80] throttling of the database is a 429, never a 504 or a 503 (2026-11-15)', () => {
     const error = new WidecolumnQuotaError({ database: 'x', op: 'y' });
     assert.ok(error instanceof TooManyRequestsError);
     assert.equal(error.params['$status'], 429);
@@ -335,8 +335,8 @@ describe('[3.7] errors', () => {
   });
 });
 
-describe('[3.8] injection', () => {
-  test('[3.8.1] injects a connection by its name and by its class', () => {
+describe('injection', () => {
+  test('[widecolumn-t81] injects a connection by its name and by its class', () => {
     @Injectable()
     class ProfileService {
       @InjectWidecolumn() accessor main!: WidecolumnBase;
@@ -357,7 +357,7 @@ describe('[3.8] injection', () => {
   });
 });
 
-describe('[3.9] connect in flight', () => {
+describe('connect in flight', () => {
   /** A connection whose `open` waits until `release` is called. */
   const gated = (): { db: FakeDatabase; release: () => void } => {
     const db = FakeDatabase.create().configure({}).attach();
@@ -368,7 +368,7 @@ describe('[3.9] connect in flight', () => {
     return { db, release };
   };
 
-  test('[3.9.1] a second connect while one runs waits for it and opens no second client', async () => {
+  test('[widecolumn-t82] a second connect while one runs waits for it and opens no second client', async () => {
     const { db, release } = gated();
     const first = db.connect();
     const second = db.connect();
@@ -378,7 +378,7 @@ describe('[3.9] connect in flight', () => {
     assert.equal(db.native, db.clients[0]);
   });
 
-  test('[3.9.2] a close during a connect closes the client that connect opened', async () => {
+  test('[widecolumn-t83] a close during a connect closes the client that connect opened', async () => {
     const { db, release } = gated();
     const connecting = db.connect();
     const closing = db.close();
@@ -391,8 +391,8 @@ describe('[3.9] connect in flight', () => {
   });
 });
 
-describe('[3.10] default limits', () => {
-  test('[3.10.1] an operation has a 5-minute limit by default; the options change it, 0 turns it off', async () => {
+describe('default limits', () => {
+  test('[widecolumn-t84] an operation has a 5-minute limit by default; the options change it, 0 turns it off', async () => {
     const plain = await opened('plain');
     assert.equal(plain.limitMs, WIDECOLUMN_LIMIT_DEFAULTS.timeoutMs);
     assert.equal(WIDECOLUMN_LIMIT_DEFAULTS.timeoutMs, 300_000);
@@ -404,7 +404,7 @@ describe('[3.10] default limits', () => {
     assert.equal(off.limitMs, undefined);
   });
 
-  test('[3.10.2] a scan limit above maxScanRows is lowered to it; the options change it, 0 turns it off', async () => {
+  test('[widecolumn-t85] a scan limit above maxScanRows is lowered to it; the options change it, 0 turns it off', async () => {
     assert.equal(WIDECOLUMN_LIMIT_DEFAULTS.maxScanRows, 100_000);
     const db = await opened();
     await db.scan('t', { limit: WIDECOLUMN_LIMIT_DEFAULTS.maxScanRows + 1 });
@@ -438,8 +438,8 @@ describe('[3.10] default limits', () => {
   });
 });
 
-describe('[3.11] host close', () => {
-  test('[3.11.1] a connection that fails to close is logged as a warning; the others still close', async () => {
+describe('host close', () => {
+  test('[widecolumn-t86] a connection that fails to close is logged as a warning; the others still close', async () => {
     const one = FakeDatabase.create('one').configure({}).attach();
     const two = FakeDatabase.create('two').configure({}).attach();
     const host = new WidecolumnHost();
@@ -462,8 +462,8 @@ describe('[3.11] host close', () => {
   });
 });
 
-describe('[3.12] limits out of range', () => {
-  test('[3.12.1] timeoutMs and maxScanRows out of their ranges are refused at connect; 0 and the maximum are taken', async () => {
+describe('limits out of range', () => {
+  test('[widecolumn-t87] timeoutMs and maxScanRows out of their ranges are refused at connect; 0 and the maximum are taken', async () => {
     const bad: Record<string, number>[] = [
       { timeoutMs: -1 },
       { timeoutMs: 1.5 },
