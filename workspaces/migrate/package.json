@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/widecolumn-migrate",
-  "version": "2.0.4",
+  "version": "2.0.5",
   "description": "Migrations and seeds of the wide column databases of @leyyo/widecolumn: steps in code, CQL files on Cassandra, a history table and a lease",
   "keywords": [
     "leyyo",
@@ -13,13 +13,13 @@
     "x-be-component",
     "x-mr-child"
   ],
-  "homepage": "https://github.com/leyyonet/widecolumn-mono#readme",
+  "homepage": "https://github.com/leyyo-dev/widecolumn-mono#readme",
   "bugs": {
-    "url": "https://github.com/leyyonet/widecolumn-mono/issues"
+    "url": "https://github.com/leyyo-dev/widecolumn-mono/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/leyyonet/widecolumn-mono.git",
+    "url": "git+https://github.com/leyyo-dev/widecolumn-mono.git",
     "directory": "workspaces/migrate"
   },
   "license": "ISC",

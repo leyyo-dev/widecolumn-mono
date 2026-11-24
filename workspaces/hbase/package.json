@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/widecolumn-hbase",
-  "version": "2.0.5",
+  "version": "2.0.6",
   "description": "The HBase driver of the Leyyo wide-column base, over the HBase REST server through @leyyo/http",
   "keywords": [
     "leyyo",
@@ -12,13 +12,13 @@
     "x-be-component",
     "x-mr-child"
   ],
-  "homepage": "https://github.com/leyyonet/widecolumn-mono#readme",
+  "homepage": "https://github.com/leyyo-dev/widecolumn-mono#readme",
   "bugs": {
-    "url": "https://github.com/leyyonet/widecolumn-mono/issues"
+    "url": "https://github.com/leyyo-dev/widecolumn-mono/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/leyyonet/widecolumn-mono.git",
+    "url": "git+https://github.com/leyyo-dev/widecolumn-mono.git",
     "directory": "workspaces/hbase"
   },
   "license": "ISC",

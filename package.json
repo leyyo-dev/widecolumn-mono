@@ -8,13 +8,13 @@
     "typescript",
     "x-monorepo"
   ],
-  "homepage": "https://github.com/leyyonet/widecolumn-mono#readme",
+  "homepage": "https://github.com/leyyo-dev/widecolumn-mono#readme",
   "bugs": {
-    "url": "https://github.com/leyyonet/widecolumn-mono/issues"
+    "url": "https://github.com/leyyo-dev/widecolumn-mono/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/leyyonet/widecolumn-mono.git"
+    "url": "git+https://github.com/leyyo-dev/widecolumn-mono.git"
   },
   "license": "ISC",
   "author": {
@@ -51,7 +51,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@leyyo/build": "^2.0.0",
+    "@leyyo/build": "^2.0.32",
     "@leyyo/core": "^2.0.4",
     "@leyyo/http": "^2.0.0",
     "@leyyo/server": "^2.0.0",

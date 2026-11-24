@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/widecolumn-azure",
-  "version": "2.0.9",
+  "version": "2.0.10",
   "description": "The Azure Table Storage driver of the Leyyo wide-column base, on @azure/data-tables; also Azure Cosmos DB for Table",
   "keywords": [
     "leyyo",
@@ -13,13 +13,13 @@
     "x-be-component",
     "x-mr-child"
   ],
-  "homepage": "https://github.com/leyyonet/widecolumn-mono#readme",
+  "homepage": "https://github.com/leyyo-dev/widecolumn-mono#readme",
   "bugs": {
-    "url": "https://github.com/leyyonet/widecolumn-mono/issues"
+    "url": "https://github.com/leyyo-dev/widecolumn-mono/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/leyyonet/widecolumn-mono.git",
+    "url": "git+https://github.com/leyyo-dev/widecolumn-mono.git",
     "directory": "workspaces/azure"
   },
   "license": "ISC",

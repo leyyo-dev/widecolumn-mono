@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/widecolumn",
-  "version": "2.0.11",
+  "version": "2.0.12",
   "description": "The wide-column base of the Leyyo platform for Node.js: named connections, rows by key in column families, one set of errors, a memory database and the shared driver tests",
   "keywords": [
     "leyyo",
@@ -11,13 +11,13 @@
     "x-be-component",
     "x-mr-child"
   ],
-  "homepage": "https://github.com/leyyonet/widecolumn-mono#readme",
+  "homepage": "https://github.com/leyyo-dev/widecolumn-mono#readme",
   "bugs": {
-    "url": "https://github.com/leyyonet/widecolumn-mono/issues"
+    "url": "https://github.com/leyyo-dev/widecolumn-mono/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/leyyonet/widecolumn-mono.git",
+    "url": "git+https://github.com/leyyo-dev/widecolumn-mono.git",
     "directory": "workspaces/base"
   },
   "license": "ISC",
