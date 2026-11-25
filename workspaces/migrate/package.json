@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/widecolumn-migrate",
-  "version": "2.0.5",
+  "version": "2.0.6",
   "description": "Migrations and seeds of the wide column databases of @leyyo/widecolumn: steps in code, CQL files on Cassandra, a history table and a lease",
   "keywords": [
     "leyyo",
@@ -38,7 +38,7 @@
     "dist"
   ],
   "engines": {
-    "node": ">=26"
+    "node": ">=24"
   },
   "scripts": {
     "build": "rimraf dist && tsc -p tsconfig.build.json && node -e \"const fs=require('node:fs');fs.existsSync('src/assets')&&fs.cpSync('src/assets','dist/assets',{recursive:true})\" && leyyo-build manifest",

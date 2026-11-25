@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/widecolumn-cassandra",
-  "version": "2.0.10",
+  "version": "2.0.11",
   "description": "The Cassandra driver of the Leyyo wide-column base, on cassandra-driver; also ScyllaDB, Amazon Keyspaces, Azure Cosmos DB for Apache Cassandra and DataStax Astra",
   "keywords": [
     "leyyo",
@@ -38,7 +38,7 @@
     "dist"
   ],
   "engines": {
-    "node": ">=26"
+    "node": ">=24"
   },
   "scripts": {
     "build": "rimraf dist && tsc -p tsconfig.build.json && node -e \"const fs=require('node:fs');fs.existsSync('src/assets')&&fs.cpSync('src/assets','dist/assets',{recursive:true})\" && leyyo-build manifest",

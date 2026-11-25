@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/widecolumn-hbase",
-  "version": "2.0.6",
+  "version": "2.0.7",
   "description": "The HBase driver of the Leyyo wide-column base, over the HBase REST server through @leyyo/http",
   "keywords": [
     "leyyo",
@@ -37,7 +37,7 @@
     "dist"
   ],
   "engines": {
-    "node": ">=26"
+    "node": ">=24"
   },
   "scripts": {
     "build": "rimraf dist && tsc -p tsconfig.build.json && node -e \"const fs=require('node:fs');fs.existsSync('src/assets')&&fs.cpSync('src/assets','dist/assets',{recursive:true})\" && leyyo-build manifest",

@@ -5,7 +5,7 @@
     // With nodenext, moduleResolution becomes nodenext as well.
     "module": "nodenext",
     // Same as the default (es2025) but pinned on purpose: with ESNext, TS would not transform
-    // decorators, and Node 26 does not run them natively yet.
+    // decorators, and Node.js does not run them natively yet.
     "target": "ES2025",
     // esnext.decorators: types of decorator contexts and Symbol.metadata.
     "lib": ["ES2025", "esnext.decorators"],
