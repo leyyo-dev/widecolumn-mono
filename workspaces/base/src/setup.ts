@@ -186,17 +186,19 @@ export class WidecolumnSetup<
           name: this._name,
           method: 'configure',
           hint: 'A connection is built from its settings: the options themselves or the config section read at bootstrap.',
-          fix: `Configure the "${this._name}" setup before it is attached: .configure({ projectId, instanceId, ... }) or .configure(WIDECOLUMN_BIGTABLE_CONFIG) (the FQN of the driver's config).\nOr start with the static form: WidecolumnBigtable.named('${this._name}').configure(...).`,
+          fix: `Configure the "${this._name}" setup before it is attached: .configure({ projectId, instanceId, ... }) or .configure(${setupChecks.configTokenOf(this._className)}) (the FQN of the driver's config).\nOr start with the static form: ${this._className}.named('${this._name}').configure(...).`,
         },
       );
     }
-    this._isUsed = true;
     const settings = sourceSettings.of(
       this._given.value,
       this._own,
       { area: 'widecolumn', name: this._name },
       WIDECOLUMN_DEFAULT_NAME,
     );
+    // Used only once built: a build that fails leaves the setup open, so the start reports
+    // the real error, not `leyyo.core.setup.attached`.
+    this._isUsed = true;
     return this._create(settings, this._name, this._native?.value, this._hooks);
   }
 
@@ -204,15 +206,20 @@ export class WidecolumnSetup<
     setupChecks.once(value, method, {
       area: 'widecolumn',
       name: this._name,
-      className: 'WidecolumnBigtable',
+      className: this._className,
     });
+  }
+
+  /** The driver class this setup builds, for the examples of its errors (`WidecolumnBigtable` without a config). */
+  private get _className(): string {
+    return setupChecks.classOf(this._own, 'WidecolumnBigtable');
   }
 
   private _assertOpen(): void {
     setupChecks.open(this._isUsed, {
       area: 'widecolumn',
       name: this._name,
-      className: 'WidecolumnBigtable',
+      className: this._className,
     });
   }
 }
