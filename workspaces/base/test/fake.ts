@@ -87,6 +87,8 @@ export class FakeDatabase extends WidecolumnBase<FakeClient> {
   failOpen: Error | undefined;
   /** When set, `open` waits for it before it gives the client. */
   openGate: Promise<void> | undefined;
+  /** When set, the open client's server does not answer, as after a network cut or a restart. */
+  isDropped = false;
   /** The clients `open` gave, in order. */
   readonly clients: FakeClient[] = [];
   override readonly hasScan: boolean;
@@ -233,6 +235,9 @@ export class FakeDatabase extends WidecolumnBase<FakeClient> {
 
   /** Gives or throws what the test set for the next call. */
   private _next(native: FakeClient): Promise<unknown> {
+    if (this.isDropped) {
+      return Promise.reject(fakeLibraryError('unavailable', 'dropped'));
+    }
     const next = native.next;
     native.next = undefined;
     if (next instanceof Error) {
