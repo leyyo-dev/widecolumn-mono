@@ -1,8 +1,8 @@
 import { BaseError, ErrorDef } from '@leyyo/core';
+import { FQN } from '../namespace.ts';
 
 /** Any other failure of the database or its library. */
-@ErrorDef({
+@ErrorDef(FQN, {
   message: 'Wide-column database {{database}} failed ({{op}})',
-  fqn: 'leyyo.widecolumn.WidecolumnDatabaseError',
 })
 export class WidecolumnDatabaseError extends BaseError {}
