@@ -210,9 +210,9 @@ export class WidecolumnSetup<
     });
   }
 
-  /** The driver class this setup builds, for the examples of its errors (`WidecolumnBigtable` without a config). */
+  /** The driver class this setup builds, for the examples of its errors (`Widecolumn<Driver>` without a config, so a memory or third-party driver is never named after another one). */
   private get _className(): string {
-    return setupChecks.classOf(this._own, 'WidecolumnBigtable');
+    return setupChecks.classOf(this._own, 'Widecolumn<Driver>');
   }
 
   private _assertOpen(): void {
