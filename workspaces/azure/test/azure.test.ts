@@ -11,7 +11,7 @@ import {
   WidecolumnUnavailableError,
   widecolumns,
 } from '@leyyo/widecolumn';
-import { widecolumnSuite } from '@leyyo/widecolumn/testing';
+import { widecolumnSuite } from '@leyyo/widecolumn/testing/suite';
 import {
   azureTables,
   WIDECOLUMN_AZURE_CONFIG,

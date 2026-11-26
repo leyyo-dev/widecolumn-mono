@@ -2,7 +2,8 @@ import { afterEach, describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { testMatch } from '@leyyo/core/testing';
 import { widecolumns } from '@leyyo/widecolumn';
-import { WidecolumnMemory, widecolumnSuite } from '@leyyo/widecolumn/testing';
+import { WidecolumnMemory } from '@leyyo/widecolumn/testing';
+import { widecolumnSuite } from '@leyyo/widecolumn/testing/suite';
 
 describe('the memory database', () => {
   afterEach(() => {

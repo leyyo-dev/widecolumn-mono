@@ -20,7 +20,7 @@ import {
   WidecolumnUnavailableError,
   widecolumns,
 } from '@leyyo/widecolumn';
-import { widecolumnSuite } from '@leyyo/widecolumn/testing';
+import { widecolumnSuite } from '@leyyo/widecolumn/testing/suite';
 import {
   cassandra,
   WIDECOLUMN_CASSANDRA_CONFIG,

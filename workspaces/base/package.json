@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/widecolumn",
-  "version": "2.0.16",
+  "version": "2.0.17",
   "description": "The wide-column base of the Leyyo platform for Node.js: named connections, rows by key in column families, one set of errors, a memory database and the shared driver tests",
   "keywords": [
     "leyyo",
@@ -35,6 +35,11 @@
       "@leyyo/widecolumn-mono": "./src/testing/index.ts",
       "types": "./dist/testing/index.d.ts",
       "default": "./dist/testing/index.js"
+    },
+    "./testing/suite": {
+      "@leyyo/widecolumn-mono": "./src/testing/suite/index.ts",
+      "types": "./dist/testing/suite/index.d.ts",
+      "default": "./dist/testing/suite/index.js"
     }
   },
   "files": [

@@ -187,7 +187,7 @@ row methods (the operation `execute`).
 
 ## 9. Tests
 
-- `@leyyo/widecolumn/testing` ships the shared suite (`widecolumnSuite`) and the memory database
+- `@leyyo/widecolumn/testing` ships the shared suite (`widecolumnSuite` (of `@leyyo/widecolumn/testing/suite`)) and the memory database
   (`WidecolumnMemory`); the suite runs against the memory database always.
 - HBase runs it always against a fake REST server in memory, and against a server with
   `WIDECOLUMN_HBASE_URL`.

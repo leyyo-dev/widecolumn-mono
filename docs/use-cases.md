@@ -138,7 +138,7 @@ every laptop, and wants to know that a new driver behaves like the others.
 behaves as its author thought the database does.
 
 **What Leyyo offers.** `@leyyo/widecolumn/testing` ships `WidecolumnMemory`, a database in the
-process, and `widecolumnSuite`, the behaviour every driver must have. The suite runs against the
+process, and `widecolumnSuite` (of `@leyyo/widecolumn/testing/suite`), the behaviour every driver must have. The suite runs against the
 memory database on every build and against each server when its address is set; `gaps` names the
 tests a target skips, with the reason.
 

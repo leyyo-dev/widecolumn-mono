@@ -1,4 +1,5 @@
-// The shared tests of wide-column drivers (the suite needs Vitest) and the memory database.
+// The memory database; the shared tests of wide-column drivers (they need Vitest) are in
+// `@leyyo/widecolumn/testing/suite`.
 export {
   WidecolumnMemory,
   WidecolumnMemorySetup,
@@ -6,4 +7,3 @@ export {
   type MemoryWidecolumnStore,
   type MemoryWidecolumnTable,
 } from './memory.ts';
-export { widecolumnSuite, type WidecolumnSuiteTarget } from './suite.ts';
