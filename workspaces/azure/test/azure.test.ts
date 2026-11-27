@@ -13,11 +13,11 @@ import {
 } from '@leyyo/widecolumn';
 import { widecolumnSuite } from '@leyyo/widecolumn/testing/suite';
 import {
-  azureTables,
   WIDECOLUMN_AZURE_CONFIG,
   WidecolumnAzure,
   WidecolumnAzureConfig,
 } from '@leyyo/widecolumn-azure';
+import { azureTables } from '@leyyo/widecolumn-azure/sdk';
 
 // The server tests run when WIDECOLUMN_AZURE_CONNECTION_STRING is set, e.g. Azurite's
 // `UseDevelopmentStorage=true` or one with `TableEndpoint=http://localhost:10002/devstoreaccount1`;
@@ -91,10 +91,11 @@ describe('Azure Table Storage without a server', () => {
 
   test('[widecolumn-t24] a put splits its transactions by 100 actions and by 4 MiB of payload', async () => {
     const proto = WidecolumnAzure.prototype as unknown as {
-      open(): Promise<unknown>;
+      check(native: unknown): Promise<void>;
       shut(native: unknown): Promise<void>;
     };
-    vi.spyOn(proto, 'open').mockResolvedValue({});
+    // The real open (it loads the library and makes the client); only the call to the service is mocked.
+    vi.spyOn(proto, 'check').mockResolvedValue(undefined);
     vi.spyOn(proto, 'shut').mockResolvedValue(undefined);
     const batches: unknown[][] = [];
     vi.spyOn(azureTables.TableClient.prototype, 'submitTransaction').mockImplementation(
@@ -187,10 +188,11 @@ describe('limits', () => {
 
   const mockLifecycle = (): void => {
     const proto = WidecolumnAzure.prototype as unknown as {
-      open(): Promise<unknown>;
+      check(native: unknown): Promise<void>;
       shut(native: unknown): Promise<void>;
     };
-    vi.spyOn(proto, 'open').mockResolvedValue({});
+    // The real open (it loads the library and makes the client); only the call to the service is mocked.
+    vi.spyOn(proto, 'check').mockResolvedValue(undefined);
     vi.spyOn(proto, 'shut').mockResolvedValue(undefined);
   };
 

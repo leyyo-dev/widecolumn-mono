@@ -17,7 +17,8 @@ import {
   type WidecolumnHook,
   type WidecolumnSettings,
 } from '@leyyo/widecolumn';
-import { Bigtable, type BigtableOptions, type Instance, type Row } from '@google-cloud/bigtable';
+// Types only: the library is loaded when the connection opens (`open`).
+import type { BigtableOptions, Instance, Row } from '@google-cloud/bigtable';
 import { gcpCredentials } from '@leyyo/cloud-gcp';
 import {
   WidecolumnBigtableConfig,
@@ -112,7 +113,7 @@ export class WidecolumnBigtable extends WidecolumnBase<Instance, WidecolumnBigta
   }
 
   /**
-   * Makes the client and checks the instance. The login is the one of `.native(...)` (`authClient`,
+   * Loads `@google-cloud/bigtable`, makes the client and checks the instance. The login is the one of `.native(...)` (`authClient`,
    * `credentials`, `keyFilename`) when it gives one, else the credentials of `@leyyo/cloud-gcp`
    * when the options name a source, else Application Default Credentials; never one on the
    * emulator (`BIGTABLE_EMULATOR_HOST`).
@@ -144,6 +145,7 @@ export class WidecolumnBigtable extends WidecolumnBase<Instance, WidecolumnBigta
       ...(appProfileId === undefined ? {} : { appProfileId }),
       ...(apiEndpoint === undefined ? {} : { apiEndpoint }),
     };
+    const { Bigtable } = await import('@google-cloud/bigtable');
     const instance = new Bigtable(client).instance(instanceId);
     try {
       await this.check(instance);

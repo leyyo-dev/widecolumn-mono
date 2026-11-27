@@ -15,7 +15,8 @@ import {
   type WidecolumnHook,
   type WidecolumnSettings,
 } from '@leyyo/widecolumn';
-import { auth, Client, errors, type DseClientOptions, type QueryOptions } from 'cassandra-driver';
+// Types only: the library is loaded when the connection opens (`open`).
+import type { Client, DseClientOptions, QueryOptions } from 'cassandra-driver';
 import {
   WidecolumnCassandraConfig,
   type WidecolumnCassandraOptions,
@@ -71,6 +72,17 @@ export type WidecolumnCassandraParams = readonly unknown[] | Readonly<Record<str
 export interface WidecolumnCassandraResult<R = Record<string, unknown>> {
   /** The rows as cassandra-driver gives them; empty for a statement that returns none. */
   readonly rows: R[];
+}
+
+/** The base class of every error of cassandra-driver, by name. */
+const DRIVER_ERROR = 'DriverError';
+
+/** An error of cassandra-driver as the mapping reads it. */
+interface DriverError extends Error {
+  /** The server code of a `ResponseError`. */
+  readonly code?: unknown;
+  /** The errors of the hosts a `NoHostAvailableError` tried, by address. */
+  readonly innerErrors?: unknown;
 }
 
 /** The server error codes of the native protocol. */
@@ -189,7 +201,7 @@ export class WidecolumnCassandra extends WidecolumnBase<Client, WidecolumnCassan
   }
 
   /**
-   * Creates the client and connects; the options win over `.native(...)`, and `.native(...)` over
+   * Loads cassandra-driver, creates the client and connects; the options win over `.native(...)`, and `.native(...)` over
    * the driver's defaults (`WIDECOLUMN_CASSANDRA_DEFUNCT_READ_TIMEOUT_THRESHOLD`).
    * @throws {DeveloperError} `leyyo.widecolumn.cassandra.missing-keyspace`.
    */
@@ -213,6 +225,7 @@ export class WidecolumnCassandra extends WidecolumnBase<Client, WidecolumnCassan
         database: this.name,
       });
     }
+    const { auth, Client } = await import('cassandra-driver');
     const client = new Client({
       ...this._library,
       socketOptions: {
@@ -410,23 +423,54 @@ export class WidecolumnCassandra extends WidecolumnBase<Client, WidecolumnCassan
   }
 
   protected errorClassOf(e: unknown): WidecolumnErrorClass | undefined {
-    if (e instanceof errors.NoHostAvailableError) {
-      return this._noHostClassOf(e);
+    const error = this._driverErrorOf(e);
+    if (error === undefined) {
+      return undefined;
     }
-    if (e instanceof errors.OperationTimedOutError) {
-      // The client's timeout of one request (readTimeout): the connection stays up.
-      return WidecolumnTimeoutError;
+    switch (error.name) {
+      case 'NoHostAvailableError':
+        return this._noHostClassOf(error);
+      case 'OperationTimedOutError':
+        // The client's timeout of one request (readTimeout): the connection stays up.
+        return WidecolumnTimeoutError;
+      case 'BusyConnectionError':
+        return WidecolumnQuotaError;
+      case 'AuthenticationError':
+        return WidecolumnAuthenticationError;
+      case 'ArgumentError':
+      case 'NotSupportedError':
+        return WidecolumnQueryError;
+      case 'ResponseError':
+        return this._responseClassOf(error);
+      default:
+        return undefined;
     }
-    if (e instanceof errors.BusyConnectionError) {
-      return WidecolumnQuotaError;
+  }
+
+  /**
+   * An error of cassandra-driver: one that extends its `DriverError`, whose class name every error
+   * of the library sets as its `name`. Matched by name, so the library need not be loaded to map
+   * an error (it is loaded on open); `undefined` for any other error.
+   */
+  private _driverErrorOf(e: unknown): DriverError | undefined {
+    if (!(e instanceof Error)) {
+      return undefined;
     }
-    if (e instanceof errors.AuthenticationError) {
-      return WidecolumnAuthenticationError;
+    for (
+      let proto: unknown = Object.getPrototypeOf(e);
+      proto !== null && proto !== Error.prototype;
+      proto = Object.getPrototypeOf(proto)
+    ) {
+      if ((proto as { constructor?: { name?: unknown } }).constructor?.name === DRIVER_ERROR) {
+        return e;
+      }
     }
-    if (e instanceof errors.ArgumentError || e instanceof errors.NotSupportedError) {
-      return WidecolumnQueryError;
-    }
-    return e instanceof errors.ResponseError ? CODES[e.code] : undefined;
+    return undefined;
+  }
+
+  /** The class of a `ResponseError` by the server code of the native protocol. */
+  private _responseClassOf(e: DriverError): WidecolumnErrorClass | undefined {
+    return typeof e.code === 'number' ? CODES[e.code] : undefined;
   }
 
   /**
@@ -435,19 +479,20 @@ export class WidecolumnCassandra extends WidecolumnBase<Client, WidecolumnCassan
    * an authentication failure; neither marks the connection down. Anything else, or no host
    * tried, is unavailable.
    */
-  private _noHostClassOf(
-    e: InstanceType<typeof errors.NoHostAvailableError>,
-  ): WidecolumnErrorClass {
-    const inner = Object.values((e.innerErrors ?? {}) as Record<string, unknown>);
-    if (inner.length > 0 && inner.every((i) => i instanceof errors.BusyConnectionError)) {
+  private _noHostClassOf(e: DriverError): WidecolumnErrorClass {
+    const inner = Object.values((e.innerErrors ?? {}) as Record<string, unknown>).map((i) =>
+      this._driverErrorOf(i),
+    );
+    if (inner.length > 0 && inner.every((i) => i?.name === 'BusyConnectionError')) {
       return WidecolumnQuotaError;
     }
     if (
       inner.length > 0 &&
       inner.every(
         (i) =>
-          i instanceof errors.AuthenticationError ||
-          (i instanceof errors.ResponseError && CODES[i.code] === WidecolumnAuthenticationError),
+          i?.name === 'AuthenticationError' ||
+          (i?.name === 'ResponseError' &&
+            this._responseClassOf(i) === WidecolumnAuthenticationError),
       )
     ) {
       return WidecolumnAuthenticationError;

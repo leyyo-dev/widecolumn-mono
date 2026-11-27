@@ -1,5 +1,7 @@
 import {
   BaseError,
+  config,
+  type ConnectionDirection,
   connections,
   DeveloperError,
   logger,
@@ -8,6 +10,7 @@ import {
   type SourceSettings,
   sourceHookTool,
 } from '@leyyo/core';
+import { WidecolumnConfig } from './config/widecolumn.config.ts';
 import { WidecolumnAuthenticationError } from './errors/widecolumn-authentication.error.ts';
 import { WidecolumnDatabaseError } from './errors/widecolumn-database.error.ts';
 import { WidecolumnQueryError } from './errors/widecolumn-query.error.ts';
@@ -145,6 +148,13 @@ export interface WidecolumnOptions {
    * connection. `WIDECOLUMN_LIMIT_DEFAULTS.maxScanRows` (100 000) when missing, no limit with `0`.
    */
   readonly maxScanRows?: number | undefined;
+  /**
+   * Whether the connection opens at start. Off by default (on for the memory database): the
+   * connection opens on its first call, so the driver loads its library and connects only then,
+   * and a wrong secret shows there. Its config is still read and checked at start.
+   * `WIDECOLUMN_EAGER` wins over it.
+   */
+  readonly eager?: boolean | undefined;
 }
 
 /**
@@ -162,6 +172,11 @@ export interface WidecolumnBaseLeyyo<O> {
   options(): O;
   /** What `.native(...)` gave the driver; `undefined` without it. */
   readonly library: unknown;
+  /**
+   * Whether the connection opens at start: `WIDECOLUMN_EAGER`, else its own `eager`, else the
+   * `defaultEager` of its class. Reads its options (after the config load).
+   */
+  isEager(): boolean;
 }
 
 /** The longest time `setTimeout` waits (about 24.8 days); a longer one fires at once. */
@@ -216,6 +231,21 @@ export abstract class WidecolumnBase<
     return { configure: (value) => setup.configure(value) };
   }
 
+  /**
+   * What the driver does with its server: `outbound` for every wide-column driver (it only makes
+   * calls; nothing listens on it). Read by `WidecolumnHost` to decide when the connection opens
+   * (`connections.start` of `@leyyo/core`); a driver that listens overrides it.
+   */
+  static direction: ConnectionDirection = 'outbound';
+
+  /**
+   * Whether a connection of the driver opens at start when neither its own `eager` (option or
+   * key) nor `WIDECOLUMN_EAGER` says: off, so it opens on its first call. The memory database says
+   * `true`: it loads no library and opens nothing real, so its `native` reads right after the
+   * start; `eager: false` still makes it open on its first call.
+   */
+  static defaultEager = false;
+
   /** The name of the connection, unique among the wide-column connections of the process. */
   readonly name: string;
   /** The driver, e.g. `cassandra`. */
@@ -268,8 +298,22 @@ export abstract class WidecolumnBase<
     this._widecolumnLeyyo ??= {
       options: () => this.resolved(),
       library: this._widecolumnLibrary,
+      isEager: () =>
+        this._areaSettings()?.eager ??
+        (this.resolved().eager ?? (this.constructor as { defaultEager?: boolean }).defaultEager) ===
+          true,
     };
     return this._widecolumnLeyyo;
+  }
+
+  /** What the driver does with its server: the `static direction` of its class. */
+  get direction(): ConnectionDirection {
+    return (this.constructor as { direction?: ConnectionDirection }).direction ?? 'outbound';
+  }
+
+  /** `WIDECOLUMN_EAGER`, once the config is loaded. */
+  private _areaSettings(): WidecolumnConfig | undefined {
+    return config.isLoaded ? config.get(WidecolumnConfig) : undefined;
   }
 
   /**
@@ -368,7 +412,8 @@ export abstract class WidecolumnBase<
 
   /**
    * The client of the driver's library, for what Leyyo does not offer.
-   * @throws {DeveloperError} `leyyo.widecolumn.not-open` before `connect`.
+   * @throws {DeveloperError} `leyyo.widecolumn.not-open` while the connection is not open: before
+   * its first call (or the start, for an eager one) and after its close.
    */
   get native(): N {
     if (this._native === undefined) {
@@ -377,8 +422,8 @@ export abstract class WidecolumnBase<
         'The native client exists once the connection is open',
         {
           database: this.name,
-          hint: 'The lifecycle opens the connection at bootstrap and closes it at shutdown; before and after, there is no native client.',
-          fix: `Read native in code that runs after bootstrap (a request handler, a job), not at import or in a constructor: widecolumns.get(${this.constructor.name}, '${this.name}').native.\nIn a script without the lifecycle, call await connection.connect() first.`,
+          hint: 'A connection opens at bootstrap when it is eager (the memory database by default), else on its first call (find, put, scan, ...); it closes at shutdown. Before it opens and after it closes, there is no native client.',
+          fix: `Read native after a call of the connection, or await connection.connect() first: widecolumns.get(${this.constructor.name}, '${this.name}').native.\nOr open it at bootstrap: .configure({ ..., eager: true }), WIDECOLUMN_{DRIVER}_EAGER=true or WIDECOLUMN_EAGER=true.`,
         },
       );
     }
@@ -391,7 +436,8 @@ export abstract class WidecolumnBase<
   }
 
   /**
-   * Opens the connection; the lifecycle calls it at bootstrap, after the config is loaded. Does
+   * Opens the connection: `WidecolumnHost` calls it at bootstrap for an eager connection, else its
+   * first call does (`connections` of `@leyyo/core`), after the config is loaded. Does
    * nothing when it is open. Once open, the hooks are told (`opened`): the connection's own
    * (`.hook(...)` of its setup) when it has any, else those of the pool's `hook(...)` and of
    * `sourceHooks`; a hook attached with `override` takes it in any case.
@@ -865,7 +911,11 @@ export abstract class WidecolumnBase<
       : WidecolumnDatabaseError.from(e, { database: this.name, op });
   }
 
-  /** Creates the client of the library and checks that the database answers. */
+  /**
+   * Creates the client of the library and checks that the database answers. A driver loads its
+   * library here (`await import(...)`, types with `import type`), so an application whose
+   * connection never opens never loads it.
+   */
   protected abstract open(): Promise<N>;
   /** Closes the client of the library. */
   protected abstract shut(native: N): Promise<void>;
@@ -968,8 +1018,9 @@ export abstract class WidecolumnBase<
    * Runs an operation and measures it for `widecolumnMetrics`: its count by result and its
    * duration. The labels are the connection and the operation, never a table, a key or a value.
    * While an optional connection is known to be down it fails at once, and it tells the
-   * connection the result. The row methods use it; a driver's own operation (`execute` of
-   * Cassandra) runs through it too.
+   * connection the result. A connection left for its first use opens here (concurrent first calls
+   * share one open). The row methods use it; a driver's own operation (`execute` of Cassandra)
+   * runs through it too.
    * `isMissing` tells a `not-found` result apart from `ok`.
    */
   protected async measure<T>(
@@ -985,6 +1036,10 @@ export abstract class WidecolumnBase<
     }
     const startedAt = performance.now();
     try {
+      // A connection left for its first use opens here; concurrent first calls share one open.
+      if (connection !== undefined && !this.isConnected) {
+        await connection.ensureOpen();
+      }
       const value = await work();
       const result = isMissing?.(value) === true ? 'not-found' : 'ok';
       widecolumnMetrics.measured(this.name, op, result, (performance.now() - startedAt) / 1000);

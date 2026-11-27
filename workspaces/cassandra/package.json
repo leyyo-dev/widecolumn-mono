@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/widecolumn-cassandra",
-  "version": "2.0.12",
+  "version": "2.0.13",
   "description": "The Cassandra driver of the Leyyo wide-column base, on cassandra-driver; also ScyllaDB, Amazon Keyspaces, Azure Cosmos DB for Apache Cassandra and DataStax Astra",
   "keywords": [
     "leyyo",
@@ -32,6 +32,11 @@
       "@leyyo/widecolumn-mono": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./sdk": {
+      "@leyyo/widecolumn-mono": "./src/sdk.ts",
+      "types": "./dist/sdk.d.ts",
+      "default": "./dist/sdk.js"
     }
   },
   "files": [
@@ -57,11 +62,11 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/core": "^2.0.0",
-    "@leyyo/widecolumn": "^2.0.0"
+    "@leyyo/core": "^2.0.112",
+    "@leyyo/widecolumn": "^2.0.19"
   },
   "devDependencies": {
-    "@leyyo/core": "^2.0.0",
+    "@leyyo/core": "^2.0.112",
     "@leyyo/widecolumn": "*"
   },
   "dependencies": {

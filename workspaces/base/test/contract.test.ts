@@ -14,7 +14,8 @@ dataSourceContractSuite(9, {
   area: 'widecolumn',
   tech: 'fake',
   pool: widecolumns,
-  setup: (name) => FakeDatabase.create(name).configure({}),
+  // The shared suite expects an open at bootstrap: the fake driver opens on its first call otherwise.
+  setup: (name) => FakeDatabase.create(name).configure({ eager: true }),
   bare: (name) => FakeDatabase.create(name),
   host: () => new WidecolumnHost(),
   operate: (db) => db.find('profiles', 'k1'),

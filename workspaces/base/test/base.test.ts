@@ -69,8 +69,8 @@ describe('setup', () => {
 });
 
 describe('host', () => {
-  test('[widecolumn-t64] a connection that cannot open stops the bootstrap with a mapped error', async () => {
-    const db = FakeDatabase.create('broken').configure({}).attach();
+  test('[widecolumn-t64] an eager connection that cannot open stops the bootstrap with a mapped error', async () => {
+    const db = FakeDatabase.create('broken').configure({ eager: true }).attach();
     db.failOpen = fakeLibraryError('other', 'refused');
     const error = await testTool.rejectionOf(new WidecolumnHost().connect());
     assert.ok(error instanceof WidecolumnDatabaseError);

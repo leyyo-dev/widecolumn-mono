@@ -67,4 +67,9 @@ export class WidecolumnAzureConfig
    * recently used is dropped first; 1000 when missing, no limit with `0`.
    */
   @Field('leyyo.core.Integer | undefined') maxTables: number | undefined;
+  /**
+   * `WIDECOLUMN_AZURE_EAGER`: the connection opens at start; off when missing (it opens on its first
+   * call). `WIDECOLUMN_EAGER` wins over it.
+   */
+  @Field('boolean | undefined') eager: boolean | undefined;
 }

@@ -25,7 +25,7 @@ describe('health checks', () => {
   test('[widecolumn-t88] every connection gets a non-critical check in the health checks of the core', async () => {
     const infra = testTool.infra();
     config.load({ sources: [testTool.source()] });
-    const main = FakeDatabase.create('main').configure({}).attach();
+    const main = FakeDatabase.create('main').configure({ eager: true }).attach();
     const host = new WidecolumnHost();
     await host.connect();
     testMatch.like(await recordedCheck(infra, 'widecolumn-main'), {
@@ -43,7 +43,7 @@ describe('health checks', () => {
   });
   test('[widecolumn-t90] a refused right, a timeout or throttling fails that call only; the connection stays up', async () => {
     config.load({ sources: [testTool.source()] });
-    const cache = FakeDatabase.create('cache').configure({}).optional().attach();
+    const cache = FakeDatabase.create('cache').configure({ eager: true }).optional().attach();
     const host = new WidecolumnHost();
     await host.connect();
     const cases: [

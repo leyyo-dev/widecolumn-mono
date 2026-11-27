@@ -48,4 +48,9 @@ export class WidecolumnBigtableConfig
    * to it); 100 000 when missing, no limit with `0`.
    */
   @Field('leyyo.core.Integer | undefined') maxScanRows: number | undefined;
+  /**
+   * `WIDECOLUMN_BIGTABLE_EAGER`: the connection opens at start; off when missing (it opens on its first
+   * call). `WIDECOLUMN_EAGER` wins over it.
+   */
+  @Field('boolean | undefined') eager: boolean | undefined;
 }

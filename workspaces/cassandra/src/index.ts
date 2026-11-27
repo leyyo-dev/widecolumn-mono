@@ -14,4 +14,3 @@ export {
   WidecolumnCassandraConfig,
   type WidecolumnCassandraOptions,
 } from './config/cassandra.config.ts';
-export * as cassandra from 'cassandra-driver';

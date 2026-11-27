@@ -22,13 +22,13 @@ import {
 } from '@leyyo/widecolumn';
 import { widecolumnSuite } from '@leyyo/widecolumn/testing/suite';
 import {
-  cassandra,
   WIDECOLUMN_CASSANDRA_CONFIG,
   WIDECOLUMN_CASSANDRA_DEFUNCT_READ_TIMEOUT_THRESHOLD,
   WidecolumnCassandra,
   WidecolumnCassandraConfig,
   type WidecolumnCassandraOptions,
 } from '@leyyo/widecolumn-cassandra';
+import { cassandra } from '@leyyo/widecolumn-cassandra/sdk';
 
 // The server tests run when WIDECOLUMN_CASSANDRA_CONTACT_POINTS is set (localhost:9042), with
 // _LOCAL_DATA_CENTER, _KEYSPACE, _USER and _PASSWORD as the server needs; skipped otherwise. The
@@ -522,5 +522,49 @@ describe('client options', () => {
       defunctReadTimeoutThreshold: 10,
       readTimeout: 5000,
     });
+  });
+});
+
+describe('opened on the first call', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+    connections.$testReset();
+    widecolumns.$testReset();
+    config.$testReset();
+  });
+
+  test('[widecolumn-t136] a connection opens on its first call, at start with WIDECOLUMN_CASSANDRA_<NAME>_EAGER; the library is exported only from /sdk', async () => {
+    const entry: Record<string, unknown> = await import('@leyyo/widecolumn-cassandra');
+    assert.equal(entry['cassandra'], undefined);
+    assert.equal(typeof cassandra.Client, 'function');
+    const connect = vi.spyOn(cassandra.Client.prototype, 'connect').mockResolvedValue(undefined);
+    vi.spyOn(cassandra.Client.prototype, 'shutdown').mockResolvedValue(undefined);
+    vi.spyOn(cassandra.Client.prototype, 'execute').mockResolvedValue({
+      rows: [],
+      pageState: null,
+    } as never);
+    for (const name of ['', 'EARLY_']) {
+      vi.stubEnv(`WIDECOLUMN_CASSANDRA_${name}CONTACT_POINTS`, 'cassandra');
+      vi.stubEnv(`WIDECOLUMN_CASSANDRA_${name}LOCAL_DATA_CENTER`, 'dc1');
+      vi.stubEnv(`WIDECOLUMN_CASSANDRA_${name}KEYSPACE`, 'app');
+    }
+    vi.stubEnv('WIDECOLUMN_CASSANDRA_EARLY_EAGER', 'true');
+    const main = WidecolumnCassandra.create().configure(WIDECOLUMN_CASSANDRA_CONFIG).attach();
+    const early = WidecolumnCassandra.create('early')
+      .configure(WIDECOLUMN_CASSANDRA_CONFIG)
+      .attach();
+    config.load({ sources: [envSource()] });
+    const host = new WidecolumnHost();
+    await host.connect();
+    try {
+      testMatch.same([main.isConnected, early.isConnected], [false, true]);
+      assert.equal(connect.mock.calls.length, 1);
+      testMatch.same(await main.execute('SELECT key FROM users'), { rows: [] });
+      assert.equal(main.isConnected, true);
+      assert.equal(connect.mock.calls.length, 2);
+    } finally {
+      await host.close();
+    }
   });
 });

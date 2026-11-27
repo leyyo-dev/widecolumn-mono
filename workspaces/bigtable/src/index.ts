@@ -10,4 +10,3 @@ export {
   WidecolumnBigtableConfig,
   type WidecolumnBigtableOptions,
 } from './config/bigtable.config.ts';
-export * as bigtable from '@google-cloud/bigtable';

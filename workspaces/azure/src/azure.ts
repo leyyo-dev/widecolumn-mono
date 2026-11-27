@@ -19,14 +19,15 @@ import {
   type WidecolumnHook,
   type WidecolumnSettings,
 } from '@leyyo/widecolumn';
-import {
+// Types only: the library is loaded when the connection opens (`open`).
+import type * as AzureTablesSdk from '@azure/data-tables';
+import type {
+  NamedKeyCredential,
   RestError,
   TableClient,
   TableServiceClient,
-  odata,
-  type NamedKeyCredential,
-  type TableServiceClientOptions,
-  type TransactionAction,
+  TableServiceClientOptions,
+  TransactionAction,
 } from '@azure/data-tables';
 import {
   WidecolumnAzureConfig,
@@ -97,6 +98,12 @@ const ACTION_OVERHEAD_BYTES = 1024;
 /** The table clients a connection keeps when the options give no `maxTables`. */
 export const WIDECOLUMN_AZURE_MAX_TABLES = 1000;
 
+/** `@azure/data-tables`, as `open` loads it. */
+type AzureTables = typeof AzureTablesSdk;
+
+/** The `code` of a `RestError` whose answer could not be read (`RestError.PARSE_ERROR`). */
+const PARSE_ERROR = 'PARSE_ERROR';
+
 /** The characters a key of the Table service never holds, and `%`, which escapes them. */
 const FORBIDDEN = '/\\#?%';
 
@@ -122,6 +129,8 @@ export class WidecolumnAzure extends WidecolumnBase<
   private _tablesCapWarned = false;
   /** The Entra ID credential of the options, made once per connection. */
   private _entra: TokenCredential | undefined;
+  /** `@azure/data-tables`, loaded when the connection opens. */
+  private _sdk: AzureTables | undefined;
 
   /** The setup of an Azure Table connection. */
   static create(name?: string): WidecolumnAzureSetup {
@@ -143,13 +152,15 @@ export class WidecolumnAzure extends WidecolumnBase<
   }
 
   /**
-   * Creates the service client from the connection string, or from the URL and its credential
-   * (see `_account`).
+   * Loads `@azure/data-tables`, then creates the service client from the connection string, or
+   * from the URL and its credential (see `_account`).
    * @throws {DeveloperError} as `_account`.
    */
   protected async open(): Promise<TableServiceClient> {
     this.checkLimitOption('maxTables', this.resolved().maxTables);
     const { connectionString, url, credential } = this._account();
+    this._sdk ??= await import('@azure/data-tables');
+    const { TableServiceClient } = this._sdk;
     const client =
       connectionString !== undefined
         ? TableServiceClient.fromConnectionString(connectionString, this._library)
@@ -186,7 +197,10 @@ export class WidecolumnAzure extends WidecolumnBase<
     key: string,
     columns: readonly WidecolumnColumn[],
   ): Promise<WidecolumnRawRow | undefined> {
-    const filter = this._and(odata`PartitionKey eq ${this._escape(key)}`, this._filterOf(columns));
+    const filter = this._and(
+      this._loaded().odata`PartitionKey eq ${this._escape(key)}`,
+      this._filterOf(columns),
+    );
     const [row] = await this._rowsOf(table, filter, 1);
     return row;
   }
@@ -271,7 +285,10 @@ export class WidecolumnAzure extends WidecolumnBase<
     if (now === undefined || !this._holds(now, check.value)) {
       return false;
     }
-    const filter = this._and(odata`PartitionKey eq ${partitionKey}`, this._filterOf(columns));
+    const filter = this._and(
+      this._loaded().odata`PartitionKey eq ${partitionKey}`,
+      this._filterOf(columns),
+    );
     const deleted: string[] = [];
     const entities = this._client(table).listEntities<CellEntity>({
       queryOptions: { filter, select: ['RowKey'] },
@@ -315,7 +332,10 @@ export class WidecolumnAzure extends WidecolumnBase<
     columns: readonly WidecolumnColumn[],
   ): Promise<void> {
     const partitionKey = this._escape(key);
-    const filter = this._and(odata`PartitionKey eq ${partitionKey}`, this._filterOf(columns));
+    const filter = this._and(
+      this._loaded().odata`PartitionKey eq ${partitionKey}`,
+      this._filterOf(columns),
+    );
     const actions: TransactionAction[] = [];
     // One deadline over the listing and every transaction of the delete.
     const operation = this._operation();
@@ -340,15 +360,15 @@ export class WidecolumnAzure extends WidecolumnBase<
     const end =
       prefix === undefined ? this._escapeOf(range.end) : this._after(this._escape(prefix));
     const bounds = [
-      start === undefined ? undefined : odata`PartitionKey ge ${start}`,
-      end === undefined ? undefined : odata`PartitionKey lt ${end}`,
+      start === undefined ? undefined : this._loaded().odata`PartitionKey ge ${start}`,
+      end === undefined ? undefined : this._loaded().odata`PartitionKey lt ${end}`,
     ].filter((f) => f !== undefined);
     return this._rowsOf(table, this._and(bounds.join(' and '), this._filterOf(columns)), limit);
   }
 
   protected errorClassOf(e: unknown): WidecolumnErrorClass | undefined {
-    if (e instanceof RestError) {
-      if (e.statusCode === undefined && e.code === RestError.PARSE_ERROR) {
+    if (this._isRestError(e)) {
+      if (e.statusCode === undefined && e.code === PARSE_ERROR) {
         // An answer that could not be read: the service answered, so it is not down.
         return WidecolumnDatabaseError;
       }
@@ -379,6 +399,7 @@ export class WidecolumnAzure extends WidecolumnBase<
       return found;
     }
     const { connectionString, url, credential } = this._account();
+    const { TableClient } = this._loaded();
     const client =
       connectionString !== undefined
         ? TableClient.fromConnectionString(connectionString, table, this._library)
@@ -420,7 +441,7 @@ export class WidecolumnAzure extends WidecolumnBase<
       });
       return { etag: entity.etag, value: new Uint8Array(entity.value ?? []) };
     } catch (e) {
-      if (e instanceof RestError && e.statusCode === 404 && this._isEntityMissing(e)) {
+      if (this._isRestError(e) && e.statusCode === 404 && this._isEntityMissing(e)) {
         return undefined;
       }
       throw e;
@@ -466,12 +487,32 @@ export class WidecolumnAzure extends WidecolumnBase<
 
   /** Whether an error of a guarded action means another writer won. */
   private _isLost(e: unknown): boolean {
-    if (!(e instanceof RestError) || e.statusCode === undefined) {
+    if (!this._isRestError(e) || e.statusCode === undefined) {
       return false;
     }
     return (
       LOST_STATUSES.includes(e.statusCode) || (e.statusCode === 404 && this._isEntityMissing(e))
     );
+  }
+
+  /**
+   * Whether `e` is a `RestError` of the Azure SDK; matched by its name, as the SDK's own
+   * `isRestError` does, so mapping an error needs no loaded library.
+   */
+  private _isRestError(e: unknown): e is RestError {
+    return e instanceof Error && e.name === 'RestError';
+  }
+
+  /**
+   * `@azure/data-tables`, loaded by `open`; the clients and the OData filters of the operations
+   * use it.
+   * @throws {WidecolumnUnavailableError} before the connection opened.
+   */
+  private _loaded(): AzureTables {
+    if (this._sdk === undefined) {
+      throw new WidecolumnUnavailableError({ database: this.name, op: 'native' });
+    }
+    return this._sdk;
   }
 
   /** Whether a 404 is about an entity (`ResourceNotFound`), not about the table (`TableNotFound`). */
@@ -567,11 +608,11 @@ export class WidecolumnAzure extends WidecolumnBase<
     }
     const each = columns.map(({ family, qualifier }) => {
       if (qualifier !== undefined) {
-        return odata`RowKey eq ${this._rowKeyOf(family, qualifier)}`;
+        return this._loaded().odata`RowKey eq ${this._rowKeyOf(family, qualifier)}`;
       }
       // Every RowKey of the family starts with `family:`; `;` comes right after `:`.
       const escaped = this._escape(family);
-      return odata`(RowKey ge ${`${escaped}:`} and RowKey lt ${`${escaped};`})`;
+      return this._loaded().odata`(RowKey ge ${`${escaped}:`} and RowKey lt ${`${escaped};`})`;
     });
     return `(${each.join(' or ')})`;
   }

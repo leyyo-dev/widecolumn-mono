@@ -7,4 +7,3 @@ export {
   type WidecolumnAzureConf,
   type WidecolumnAzureOptions,
 } from './config/azure.config.ts';
-export * as azureTables from '@azure/data-tables';

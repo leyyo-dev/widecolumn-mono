@@ -3,15 +3,17 @@ import { strict as assert } from 'node:assert';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { config, packageAssets, tasks, type DeveloperError } from '@leyyo/core';
+import { config, connections, packageAssets, tasks, type DeveloperError } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { MigrateLockTimeoutError } from '@leyyo/migrate';
-import { widecolumns, type WidecolumnBase } from '@leyyo/widecolumn';
+import { WidecolumnHost, widecolumns, type WidecolumnBase } from '@leyyo/widecolumn';
 import { WidecolumnMemory } from '@leyyo/widecolumn/testing';
-import { WidecolumnCassandra, cassandra } from '@leyyo/widecolumn-cassandra';
+import { WidecolumnCassandra } from '@leyyo/widecolumn-cassandra';
+import { cassandra } from '@leyyo/widecolumn-cassandra/sdk';
 import {
   cqlSplitter,
   WIDECOLUMN_MIGRATE_TABLE,
+  WidecolumnMigrateHost,
   widecolumnMigrate,
   widecolumnMigrations,
   widecolumnSeeds,
@@ -215,4 +217,31 @@ describe.skipIf(points === undefined)('Cassandra', () => {
       await db.execute(`DROP TABLE IF EXISTS leyyo_migrations`).catch(() => undefined);
     }
   }, 60_000);
+});
+
+describe('migrations at start', () => {
+  test('[widecolumn-t137] WIDECOLUMN_MIGRATE_ON_START opens the connections that have steps; one without stays for its first call', async () => {
+    config.$testReset();
+    config.load({
+      sources: [
+        testTool.source({ DEPLOY_ENV: 'test', WIDECOLUMN_MIGRATE_ON_START: 'true' }, 'env'),
+      ],
+    });
+    const main = WidecolumnMemory.create().configure({ eager: false }).attach();
+    const other = WidecolumnMemory.create('other').configure({ eager: false }).attach();
+    const ran: string[] = [];
+    ridesMigration(ran);
+    const host = new WidecolumnHost();
+    await host.connect();
+    try {
+      testMatch.same([main.isConnected, other.isConnected], [false, false]);
+      await new WidecolumnMigrateHost().migrate();
+      testMatch.same(ran, ['1']);
+      testMatch.same([main.isConnected, other.isConnected], [true, false]);
+      assert.equal(main.native.has('rides'), true);
+    } finally {
+      await host.close();
+      connections.$testReset();
+    }
+  });
 });

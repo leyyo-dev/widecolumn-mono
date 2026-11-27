@@ -20,6 +20,7 @@ export {
   type WidecolumnScanOptions,
   type WidecolumnValue,
 } from './base.ts';
+export { WIDECOLUMN_CONFIG, WidecolumnConfig } from './config/widecolumn.config.ts';
 export { WidecolumnAuthenticationError } from './errors/widecolumn-authentication.error.ts';
 export { WidecolumnDatabaseError } from './errors/widecolumn-database.error.ts';
 export { WidecolumnQueryError } from './errors/widecolumn-query.error.ts';

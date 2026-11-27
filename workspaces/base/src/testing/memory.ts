@@ -44,6 +44,12 @@ const encoder = new TextEncoder();
  * only options. Its tables are gone when it closes.
  */
 export class WidecolumnMemory extends WidecolumnBase<MemoryWidecolumnStore> {
+  /**
+   * Opens at start unless `eager: false` (or `WIDECOLUMN_EAGER=false`) says otherwise: it loads no
+   * library, so its `native` reads right after the start.
+   */
+  static override defaultEager = true;
+
   /** The setup of a memory database. */
   static create(name?: string): WidecolumnMemorySetup {
     return new WidecolumnMemorySetup(
