@@ -37,7 +37,17 @@
 # @leyyo/widecolumn-bigtable
 
 The Google Cloud Bigtable driver of `@leyyo/widecolumn`, on `@google-cloud/bigtable`.
-Applications import the library from here (`bigtable`) and never install it themselves.
+Applications import the library from `@leyyo/widecolumn-bigtable/sdk` (`bigtable`) and never
+install it themselves.
+
+The library is loaded when a connection opens, never when the driver is imported: importing
+`@leyyo/widecolumn-bigtable` loads no `@google-cloud/bigtable`. It is re-exported from the `/sdk`
+entry only; an application that imported `bigtable` from `@leyyo/widecolumn-bigtable` changes the
+import (breaking):
+
+```ts
+import { bigtable } from '@leyyo/widecolumn-bigtable/sdk'; // was: import { bigtable } from '@leyyo/widecolumn-bigtable'
+```
 
 ```ts
 import { WidecolumnBigtable } from '@leyyo/widecolumn-bigtable';
@@ -63,6 +73,11 @@ configuration, secret) and `_IMPERSONATE_SERVICE_ACCOUNT`; without them Applicat
 Credentials, and none on the emulator (`BIGTABLE_EMULATOR_HOST`). A login of `.native(...)`
 (`authClient`, `credentials`, `keyFilename`) wins over them; the other client options go there
 too.
+The connection opens on its first call, and the driver loads `@google-cloud/bigtable`, makes the client and checks the instance then; its config is
+still checked at start. `eager: true` (`WIDECOLUMN_BIGTABLE_EAGER`, `WIDECOLUMN_BIGTABLE_<NAME>_EAGER` for a
+named connection, or `WIDECOLUMN_EAGER` for every connection) opens it at bootstrap (see "When
+a connection opens" of `@leyyo/widecolumn`).
+
 `createTable` sets one version per family, reads take the latest cell, a `put` is one atomic
 mutation of the row. `timeoutMs` is the gax `timeout` of every call (5 minutes when missing, none with `0`). `native` is the `Instance`.
 
@@ -80,6 +95,7 @@ mutation of the row. `timeoutMs` is the gax `timeout` of every call (5 minutes w
 | `WIDECOLUMN_BIGTABLE_API_ENDPOINT`                | text \| undefined    | (optional) |        | `BIGTABLE_EMULATOR_HOST` |
 | `WIDECOLUMN_BIGTABLE_TIMEOUT_MS`                  | integer \| undefined | (optional) |        |                          |
 | `WIDECOLUMN_BIGTABLE_MAX_SCAN_ROWS`               | integer \| undefined | (optional) |        |                          |
+| `WIDECOLUMN_BIGTABLE_EAGER`                       | boolean \| undefined | (optional) |        |                          |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
 

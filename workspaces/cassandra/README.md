@@ -36,8 +36,17 @@
 
 The Cassandra driver of `@leyyo/widecolumn`, on `cassandra-driver`. It speaks the Cassandra
 protocol, so it covers ScyllaDB, Amazon Keyspaces, Azure Cosmos DB for Apache Cassandra and
-DataStax Astra too. Applications import the library from here (`cassandra`) and never install it
-themselves.
+DataStax Astra too. Applications import the library from `@leyyo/widecolumn-cassandra/sdk`
+(`cassandra`) and never install it themselves.
+
+The library is loaded when a connection opens, never when the driver is imported: importing
+`@leyyo/widecolumn-cassandra` loads no cassandra-driver. It is re-exported from the `/sdk` entry
+only; an application that imported `cassandra` from `@leyyo/widecolumn-cassandra` changes the import
+(breaking):
+
+```ts
+import { cassandra } from '@leyyo/widecolumn-cassandra/sdk'; // was: import { cassandra } from '@leyyo/widecolumn-cassandra'
+```
 
 ```ts
 import { WIDECOLUMN_CASSANDRA_CONFIG, WidecolumnCassandra } from '@leyyo/widecolumn-cassandra';
@@ -69,6 +78,11 @@ it is measured (`op` `execute`) and tells an optional connection its state like 
 it reads every page of the result (5000 rows a page) up to `executeMaxRows` (100 000 by
 default, `0` without a limit); a larger result fails with `WidecolumnQueryError` instead of coming
 back cut off, so read it through `native` with paging or narrow the statement.
+The connection opens on its first call, and the driver loads `cassandra-driver` then; its config is
+still checked at start. `eager: true` (`WIDECOLUMN_CASSANDRA_EAGER`, `WIDECOLUMN_CASSANDRA_<NAME>_EAGER` for a
+named connection, or `WIDECOLUMN_EAGER` for every connection) opens it at bootstrap (see "When
+a connection opens" of `@leyyo/widecolumn`).
+
 The keyspace is required and must exist. `timeoutMs` is the driver's `readTimeout` (its own 12 s
 when missing, none with `0`). `native` is
 the cassandra-driver `Client`.
@@ -86,6 +100,7 @@ the cassandra-driver `Client`.
 | `WIDECOLUMN_CASSANDRA_PASSWORD`          | text \| undefined    | (optional) | secret |         |
 | `WIDECOLUMN_CASSANDRA_TIMEOUT_MS`        | integer \| undefined | (optional) |        |         |
 | `WIDECOLUMN_CASSANDRA_EXECUTE_MAX_ROWS`  | integer \| undefined | (optional) |        |         |
+| `WIDECOLUMN_CASSANDRA_EAGER`             | boolean \| undefined | (optional) |        |         |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
 

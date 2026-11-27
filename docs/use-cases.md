@@ -183,14 +183,15 @@ Cassandra's `execute` reads every page up to `executeMaxRows` and fails with
 ## Named connections in the lifecycle (2026-11-07)
 
 **Situation.** A service talks to two Bigtable instances and one Cassandra cluster. Each needs to
-open at start, close at shutdown, show up in health checks and in metrics.
+open, close at shutdown, show up in health checks and in metrics.
 
 **In NestJS.** A custom provider per connection, `onModuleInit` and `onApplicationShutdown` by
 hand, a Terminus indicator and Prometheus metrics written for each.
 
 **What Leyyo offers.** The `dsr` pattern of every Leyyo data source: `create(name)`,
 `.configure(...)`, `.attach()`; the pool `widecolumns`; `@InjectWidecolumn`; `WidecolumnHost`
-opens every connection at bootstrap and closes them at shutdown.
+checks every connection's config at bootstrap, opens each on its first call (at bootstrap when it
+is eager) and closes them at shutdown.
 
 ```ts
 WidecolumnCassandra.create('profiles').configure(WIDECOLUMN_CASSANDRA_CONFIG).attach();
@@ -207,9 +208,45 @@ class ProfileService {
 - `widecolumns.hook(...)` tells a hook or a transport when a connection opened or closed, with
   the secrets of its config as digests.
 - A connection named `profiles` reads `WIDECOLUMN_CASSANDRA_PROFILES_*`; nothing connects before
-  bootstrap.
+  bootstrap, and a connection that is not eager only on its first call.
 
 **widecolumn-u16**
+
+## A wide-column connection that opens on its first call (2026-11-27)
+
+**Situation.** A service keeps its ride log in Cassandra and reads a Bigtable instance of events
+only in a nightly job. Its pods start often; opening both at every start means loading
+cassandra-driver and `@google-cloud/bigtable`, connecting to the cluster and checking the
+instance, though most pods never touch the events before they are replaced.
+
+**In NestJS.** A custom provider per connection connects in `onModuleInit` or on its first use,
+written by hand; the library is imported with the module either way.
+
+**What Leyyo offers.** A wide-column connection opens on its first call (`find`, `put`, `scan`,
+`execute`, ...); its config is still read and checked at start, so a missing key stops the start.
+The drivers load their library only when the connection opens and keep it out of their main entry
+(`@leyyo/widecolumn-cassandra/sdk`, `-bigtable/sdk`, `-azure/sdk`). `.configure({ eager: true })`,
+`WIDECOLUMN_{DRIVER}_EAGER` or `WIDECOLUMN_EAGER` opens it at bootstrap again where that matters
+more. The memory database opens at bootstrap by default.
+
+```ts
+WidecolumnCassandra.create().configure(WIDECOLUMN_CASSANDRA_CONFIG).attach(); // opened by its first call
+WidecolumnBigtable.create('events').configure(WIDECOLUMN_BIGTABLE_CONFIG).attach(); // WIDECOLUMN_BIGTABLE_EVENTS_EAGER=true to open it at start
+```
+
+**What it brings.**
+
+- A pod that never uses a connection never connects nor loads its library; the start is shorter.
+- The health check is `UP` (`connection: idle`) until the connection opens, so a connection nobody
+  used yet never takes a pod out of traffic.
+- Concurrent first calls share one open; a first open that fails costs that call, and the next
+  call tries again.
+- The cost moves to the first call: it pays the connect and the load, and a wrong secret shows
+  there, not at start. `WIDECOLUMN_EAGER=true` brings the start-time check back without a code
+  change.
+- Migrations at start open only the connections they have steps for.
+
+**widecolumn-u138** widecolumn-t134, widecolumn-t135, widecolumn-t136, widecolumn-t137
 
 ## Versions, TTL and conditional writes (planned, todo [1], [2], [3])
 

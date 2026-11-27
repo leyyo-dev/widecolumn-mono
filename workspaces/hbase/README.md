@@ -49,6 +49,11 @@ const logs = WidecolumnHbase.create('logs')
 await logs.put('entries', 'svc#2026-11-07T10:00', { e: { level: 'info', text: 'started' } });
 ```
 
+The connection opens on its first call; its config is still checked at start. `eager: true`
+(`WIDECOLUMN_HBASE_EAGER`, `WIDECOLUMN_HBASE_<NAME>_EAGER` for a named connection, or
+`WIDECOLUMN_EAGER` for every connection) opens it at bootstrap (see "When a connection opens" of
+`@leyyo/widecolumn`).
+
 The REST server is a third party: no correlation id, credentials only from `tokenProvider`
 (Bearer), or `user` and `password` (Basic; `basicAuth` in the options to give them late).
 `tokenProvider`, `basicAuth` and `headers` only code gives; the config
@@ -79,6 +84,7 @@ compare, `304 Not Modified` when it differs), atomic on the region server:
 | `WIDECOLUMN_HBASE_PASSWORD`      | text \| undefined    | (optional) | secret |         |
 | `WIDECOLUMN_HBASE_TIMEOUT_MS`    | integer \| undefined | (optional) |        |         |
 | `WIDECOLUMN_HBASE_MAX_SCAN_ROWS` | integer \| undefined | (optional) |        |         |
+| `WIDECOLUMN_HBASE_EAGER`         | boolean \| undefined | (optional) |        |         |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
 

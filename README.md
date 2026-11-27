@@ -28,8 +28,8 @@
 # @leyyo/widecolumn-mono
 
 Wide-column databases of the Leyyo platform for Node.js: the wide-column base and its drivers. A
-connection is named, set up the same way for every database, opens at bootstrap and closes at
-shutdown, and is injected into services. Every database is used through one row model: tables of
+connection is named, set up the same way for every database, opens on its first call (at
+bootstrap when eager) and closes at shutdown, and is injected into services. Every database is used through one row model: tables of
 rows sorted by key, each row with cells in column families (`find`, `put`, `delete`, `scan`);
 everything else goes through the library's own client (`native`). Errors of every library come
 out as the same error classes. Each workspace versions on its own.

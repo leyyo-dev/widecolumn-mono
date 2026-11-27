@@ -35,7 +35,7 @@ import { WIDECOLUMN_BIGTABLE_CONFIG, WidecolumnBigtable } from '@leyyo/widecolum
 
 WidecolumnBigtable.create('profiles') // `main` without a name
   .configure(WIDECOLUMN_BIGTABLE_CONFIG) // WIDECOLUMN_BIGTABLE_PROFILES_*, or the options themselves
-  .attach(); // opens at bootstrap, closes at shutdown
+  .attach(); // opens on its first call (at bootstrap when eager), closes at shutdown
 
 @Injectable()
 class ProfileService {
@@ -53,7 +53,7 @@ class ProfileService {
 ```
 
 Every driver follows the leyyo `dsr` rule: `.configure(...)` takes the options (`timeoutMs` and
-the driver's own) or the driver's config, read at bootstrap; `.native(...)` takes the library's own
+the driver's own) or the driver's config, read and checked at bootstrap; `.native(...)` takes the library's own
 options. A config is on demand: importing a driver makes no key required. The shared limits have
 defaults (`WIDECOLUMN_LIMIT_DEFAULTS`, `0` turns each off): `timeoutMs` 5 minutes per operation
 (Cassandra and HBase keep their library's own bound when it is missing) and `maxScanRows` 100 000,
@@ -113,10 +113,45 @@ One with hooks of its own sends only to them; a default attached with `override:
 events anyway, and its own hooks are skipped then. `.hook(...)` is the one setup method that may be
 called several times; each call adds a hook.
 
+## When a connection opens
+
+A wide-column database only answers the calls of the driver (its `direction` is `outbound`), so a
+connection opens on its first call (`find`, `put`, `scan`, `createTable`, `execute` of Cassandra,
+...), not at bootstrap. Until then its driver has loaded no library and made no connection;
+concurrent first calls share one open.
+
+- `WidecolumnHost` reads and checks the config of every attached connection at bootstrap, opened
+  or not: a missing or wrong key stops the start.
+- A wrong secret or a server that is down shows on the first call, which fails with the mapped
+  error of the open; a required connection tries to open again on its next call.
+- The health check of a connection that has not opened yet is `UP` with `connection: idle`, so
+  readiness does not wait for it.
+- `.native` before the open throws the developer error `leyyo.widecolumn.not-open`: await
+  `connection.connect()` first, read it after a call, or make the connection eager.
+- The memory database (`WidecolumnMemory`) opens nothing real and loads no library, so it opens at
+  bootstrap by default; `eager: false` leaves it for its first call too.
+- The migrations and seeds of `@leyyo/widecolumn-migrate` that run at start open only the
+  connections they have steps for.
+
+An eager connection opens at bootstrap; a required one that cannot open stops the start. Whether
+a connection is eager, the first that is set wins:
+
+| Where                                                                                                    | Reaches                                     |
+| -------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| `WIDECOLUMN_EAGER` (`WidecolumnConfig`, `WIDECOLUMN_CONFIG`)                                             | every wide-column connection of the process |
+| `eager` of its options: `.configure({ eager })`, or `WIDECOLUMN_{DRIVER}_EAGER` when it reads its config | that connection                             |
+| the driver's default (`static defaultEager`)                                                             | off; on for the memory database             |
+
+`WIDECOLUMN_EAGER=true` makes operations open every connection at start without a code change;
+`WIDECOLUMN_EAGER=false` leaves every one, the memory database too, for its first call. A
+connection named other than `main` reads its own key, `WIDECOLUMN_{DRIVER}_{NAME}_EAGER`
+(`WIDECOLUMN_CASSANDRA_PROFILES_EAGER`). `connection.$leyyo.isEager()` tells what was decided.
+
 ## Optional connections
 
-Every connection is required: one that cannot open at bootstrap stops the start. A connection
-the application can run without says so where it is defined:
+Every connection is required: an eager one that cannot open at bootstrap stops the start, and one
+that opens on its first call fails that call. A connection the application can run without says
+so where it is defined:
 
 ```ts
 WidecolumnBigtable.named('events').configure(EVENTS_CONFIG).optional();
@@ -165,7 +200,11 @@ against the memory database on every test run.
 
 ## Environment variables
 
-None: the package reads no environment variable.
+| Key                | Type                 | Default    | Secret | Aliases |
+| ------------------ | -------------------- | ---------- | ------ | ------- |
+| `WIDECOLUMN_EAGER` | boolean \| undefined | (optional) |        |         |
+
+`WidecolumnConfig` (`WIDECOLUMN_CONFIG`): `true` opens every wide-column connection at start, `false` leaves every one for its first call; it wins over the `eager` of each connection.
 
 ## Errors
 

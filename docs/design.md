@@ -9,7 +9,7 @@ the application through DI. It is the sibling of leyyo/sql-mono and leyyo/column
 follows their shape:
 
 - one setup chain per database, with the same Leyyo options for all of them,
-- named connections, opened at bootstrap and closed at shutdown,
+- named connections, opened on their first call (at bootstrap when eager) and closed at shutdown,
 - one row model for every database: tables of rows sorted by key, each row with cells in column
   families; `find`, `put`, `delete`, `scan`, `createTable`, `dropTable`,
 - the driver's own client (`native`) for everything else, and CQL through `execute` on Cassandra,
@@ -30,13 +30,13 @@ leyyo/columnar-mono.
 
 Databases are not providers (`prv.6.1`):
 
-| sql-mono     | widecolumn-mono     | Role                                                        |
-| ------------ | ------------------- | ----------------------------------------------------------- |
-| `SqlBase`    | `WidecolumnBase`    | abstract base of a connection; drivers extend it            |
-| `SqlSetup`   | `WidecolumnSetup`   | the setup chain, ending with `.attach()`                    |
-| `sqls`       | `widecolumns`       | the pool of attached connections, by name (`prv.6.4`)       |
-| `SqlHost`    | `WidecolumnHost`    | joins the lifecycle: opens at bootstrap, closes at shutdown |
-| `@InjectSql` | `@InjectWidecolumn` | lazy accessor over the pool                                 |
+| sql-mono     | widecolumn-mono     | Role                                                                       |
+| ------------ | ------------------- | -------------------------------------------------------------------------- |
+| `SqlBase`    | `WidecolumnBase`    | abstract base of a connection; drivers extend it                           |
+| `SqlSetup`   | `WidecolumnSetup`   | the setup chain, ending with `.attach()`                                   |
+| `sqls`       | `widecolumns`       | the pool of attached connections, by name (`prv.6.4`)                      |
+| `SqlHost`    | `WidecolumnHost`    | joins the lifecycle: opens the eager ones at bootstrap, closes at shutdown |
+| `@InjectSql` | `@InjectWidecolumn` | lazy accessor over the pool                                                |
 
 ## 3. Packages
 
@@ -50,7 +50,8 @@ Databases are not providers (`prv.6.1`):
 
 - All `x-be-component`, `x-mr-child`. No `widecolumn-types` and no `widecolumn-contracts`.
 - `@leyyo/core` and `@leyyo/widecolumn` are peer dependencies of every driver.
-- A driver is the only package that installs its library, and re-exports it (`prv.3.2`).
+- A driver is the only package that installs its library (`prv.3.2`); it loads it when a
+  connection opens and re-exports it only from its `/sdk` entry (decision 14).
 - `@leyyo/widecolumn-cassandra` covers every database of the Cassandra protocol: ScyllaDB, Amazon
   Keyspaces, Azure Cosmos DB for Apache Cassandra, DataStax Astra. `@leyyo/widecolumn-azure`
   covers Azure Cosmos DB for Table too.
@@ -76,14 +77,15 @@ WidecolumnAzure.create('carts').configure({ connectionString }).attach();
 - `create(name?)`: kebab-case, unique among all wide-column connections; `main` without one. A
   connection of another name reads `WIDECOLUMN_{DRIVER}_{NAME}_*` from the config.
 - `.configure(...)` is required: the options, or the config's token, class or an arrow returning
-  it, read at bootstrap after the config is loaded.
+  it, read and checked at bootstrap after the config is loaded.
 - `.native(...)`: what no environment variable carries (TLS objects, credential objects, client
   settings); the options win over it, with a warning. HBase has none.
 - Options that hold objects or functions (HBase's `tokenProvider`, `basicAuth`, `headers`;
   Azure's `credential`) only code gives; their configs are `WidecolumnHbaseConf` and
   `WidecolumnAzureConf`.
 - `.attach()`: creates the connection, adds it to the pool and returns it. Nothing connects, and
-  no config is read, before `WidecolumnHost` opens it at bootstrap.
+  no config is read, before bootstrap; then `WidecolumnHost` checks the config and opens the eager
+  connections, and any other opens on its first call (decision 14).
 
 ## 5. Common options
 
@@ -122,8 +124,9 @@ class ProfileService {
 }
 ```
 
-`WidecolumnHost` opens every connection at bootstrap (one that fails stops the start) and closes
-them at shutdown. Every connection gets a non-critical health check in `healthChecks` of
+`WidecolumnHost` checks the config of every connection at bootstrap, opens the eager ones then
+(a required one that fails stops the start), leaves the others for their first call (decision 14)
+and closes them at shutdown. Every connection gets a non-critical health check in `healthChecks` of
 `@leyyo/core`, `widecolumn-<name>`, which runs `ping()`, and `widecolumnMetrics` measures the
 operations through `metricFactory` of `@leyyo/core`
 (`widecolumn_operations_total{connection, op, result}`,
@@ -254,3 +257,18 @@ options?)` attaches a `WidecolumnHook` (`= SourceHook`) or a transport; the base
     Azure's 429 and `ServerBusy` 503) is `WidecolumnQuotaError`, a `TooManyRequestsError` (429),
     in every leyyo package; never a 504 and never a 503. A timeout stays `WidecolumnTimeoutError`
     (504). Neither marks a connection down; only `WidecolumnUnavailableError` does.
+14. **Open on the first call** (2026-11-27, broker-308, `dsr.3.8`). A connection opens on its first
+    call, not at bootstrap: `WidecolumnHost` reads and checks the config of every connection at
+    bootstrap and registers it with `connections` of `@leyyo/core` (`direction` `outbound`,
+    `isEager`); an eager one opens then, any other is idle until `measure` of the base opens it
+    (`connection.ensureOpen()`, concurrent first calls share one open). The health check of an idle
+    connection is `UP` with `connection: idle`. Which connection is eager: `WIDECOLUMN_EAGER`
+    (`WidecolumnConfig`, `WIDECOLUMN_CONFIG`) wins; else its own `eager` (option, or
+    `WIDECOLUMN_{DRIVER}_EAGER`, `WIDECOLUMN_{DRIVER}_{NAME}_EAGER`); else `static defaultEager`,
+    `false`, `true` for the memory database, which opens nothing real. The drivers load their
+    library in `open` with `await import(...)` and re-export it only from
+    `@leyyo/widecolumn-{cassandra,bigtable,azure}/sdk`; the main entries no longer export
+    `cassandra`, `bigtable` or `azureTables` (breaking). Errors of the library are mapped by their
+    `name`, so mapping needs no loaded library. `.native` before the open throws
+    `leyyo.widecolumn.not-open`. The migrations and seeds that run at start open only the
+    connections they have steps for.

@@ -33,8 +33,18 @@
 # @leyyo/widecolumn-azure
 
 The Azure Table Storage driver of `@leyyo/widecolumn`, on `@azure/data-tables`; it covers Azure
-Cosmos DB for Table too. Applications import the library from here (`azureTables`) and never
-install it themselves.
+Cosmos DB for Table too. Applications import the library from `@leyyo/widecolumn-azure/sdk`
+(`azureTables`, e.g. for `AzureNamedKeyCredential` or the client options of `.native(...)`) and
+never install it themselves.
+
+The library is loaded when a connection opens, never when the driver is imported: importing
+`@leyyo/widecolumn-azure` loads no `@azure/data-tables`. It is re-exported from the `/sdk` entry
+only; an application that imported `azureTables` from `@leyyo/widecolumn-azure` changes the import
+(breaking):
+
+```ts
+import { azureTables } from '@leyyo/widecolumn-azure/sdk'; // was: import { azureTables } from '@leyyo/widecolumn-azure'
+```
 
 ```ts
 import { WIDECOLUMN_AZURE_CONFIG, WidecolumnAzure } from '@leyyo/widecolumn-azure';
@@ -45,6 +55,11 @@ const carts = WidecolumnAzure.create('carts').configure(WIDECOLUMN_AZURE_CONFIG)
 
 await carts.put('carts', 'user-1', { items: { 'sku-42': '2' } });
 ```
+
+The connection opens on its first call, and the driver loads `@azure/data-tables` and makes the service client then; its config is
+still checked at start. `eager: true` (`WIDECOLUMN_AZURE_EAGER`, `WIDECOLUMN_AZURE_<NAME>_EAGER` for a
+named connection, or `WIDECOLUMN_EAGER` for every connection) opens it at bootstrap (see "When
+a connection opens" of `@leyyo/widecolumn`).
 
 A cell is an entity: the row key is its `PartitionKey`, `family:qualifier` its `RowKey`, the bytes
 its `value` property (64 KiB at most). Rows sort by `PartitionKey`, so `scan` works. A `put` of up
@@ -79,6 +94,7 @@ Entra ID; Entra ID options together with one of the others are refused
 | `WIDECOLUMN_AZURE_TIMEOUT_MS`                  | integer \| undefined | (optional) |        |         |
 | `WIDECOLUMN_AZURE_MAX_SCAN_ROWS`               | integer \| undefined | (optional) |        |         |
 | `WIDECOLUMN_AZURE_MAX_TABLES`                  | integer \| undefined | (optional) |        |         |
+| `WIDECOLUMN_AZURE_EAGER`                       | boolean \| undefined | (optional) |        |         |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
 

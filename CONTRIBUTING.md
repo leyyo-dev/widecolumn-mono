@@ -12,13 +12,18 @@ drivers. The developer tools (version, commit, publish, banner) come from the gl
 - `@leyyo/core` comes from the registry (leyyo/common-mono publishes it). It is a peer dependency
   of every package, and a dev dependency for its own tests.
 - `@leyyo/widecolumn` is a peer dependency of every driver, linked with `"*"` as a dev dependency.
-- The library of a driver is installed by that driver only and re-exported from it (`cassandra`,
-  `bigtable`, `azureTables`).
+- The library of a driver is installed by that driver only, loaded when its connection opens
+  (`await import(...)` in `open`, types with `import type`) and re-exported only from its `/sdk`
+  entry (`cassandra`, `bigtable`, `azureTables` from `@leyyo/widecolumn-{driver}/sdk`), so
+  importing the driver loads no library (`dsr.3.8`). An error of the library is therefore mapped
+  without its classes: by its `name` (Cassandra's `DriverError` subclasses, Azure's `RestError`),
+  never with `instanceof`.
 - HBase sends HTTP through `@leyyo/http` (a peer dependency); the application attaches an
   http-client provider (`@leyyo/http-axios`). Its tests attach a fake REST server.
 - Every driver has a config class (`Widecolumn{Driver}Config`, `WIDECOLUMN_{DRIVER}_*`), an
-  on-demand section read only when a connection is configured with it (`dsr.3.6`); the base
-  package reads no environment variable, and options given in code read none either.
+  on-demand section read only when a connection is configured with it (`dsr.3.6`); options given
+  in code read none. The base package reads one key, `WIDECOLUMN_EAGER` (`WidecolumnConfig`), which
+  wins over the `eager` of every connection.
 - There is no `widecolumn-contracts` and no `widecolumn-types`.
 - Inside this repository packages resolve to their source through the `@leyyo/widecolumn-mono`
   condition (tsconfig `customConditions`, Vitest `resolve.conditions`), in builds to `dist/`.
@@ -33,10 +38,14 @@ standard TC39 decorators, `@leyyo/core` imported first.
   driver `Widecolumn{Driver}` extends `WidecolumnBase`, its setup `WidecolumnSetup`
   (`.configure(...)`, `.native(...)`, `.attach()`); its config `Widecolumn{Driver}Config`
   (`WIDECOLUMN_{DRIVER}_*`) is on demand. `.attach()` adds the connection to the pool
-  (`widecolumns.get(name)`, `main` by default, `@InjectWidecolumn`), and `WidecolumnHost` opens
-  and closes them with the lifecycle.
+  (`widecolumns.get(name)`, `main` by default, `@InjectWidecolumn`). `WidecolumnHost` checks the
+  config of every connection at bootstrap and registers it with `connections` of `@leyyo/core`
+  (its `direction`, `outbound`, and `$leyyo.isEager()`): an eager one opens at bootstrap, any
+  other on its first call (`measure` of the base calls `connection.ensureOpen()`); all close at
+  shutdown. A driver's `static defaultEager` is `false`; the memory database sets `true`.
 - A driver reads its options (`this.resolved()`, `this.timeoutMs`) when it opens, never in its
-  constructor: a config is read at bootstrap, after the load.
+  constructor: a config is read and checked at bootstrap, after the load, and the connection
+  opens then (eager) or on its first call.
 - The fields of a config class that say where and as whom a driver connects (URLs, contact
   points, projects, instances, keyspaces, namespaces, credentials) are `@Sealed()` (`dsr.9.1`):
   they never change while running; only the timeout stays open. Each driver's test lists its

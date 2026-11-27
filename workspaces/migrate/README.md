@@ -92,3 +92,7 @@ widecolumnMigrations.define({
 | `WIDECOLUMN_MIGRATE_ON_START`  | migrations at start (`leyyo start --migrate`), off by default                          |
 | `WIDECOLUMN_SEED_ON_START`     | seeds at start (`leyyo start --seed`), off by default                                  |
 | `widecolumnMigrate.migrate()`  | the same from code; `.seed(...)`                                                       |
+
+At start the migrations and seeds open only the connections they have steps for: a connection that
+is not eager (`@leyyo/widecolumn`, "When a connection opens") and has no migration or seed stays
+closed and opens on its first call later.
