@@ -109,7 +109,7 @@ export default defineConfig(
   {
     // Tests and the testing entry points may create native errors (standing in for third-party
     // code) and call $test methods.
-    files: ['**/test/**/*.ts', '**/src/testing/**/*.ts'],
+    files: ['**/test/**/*.ts', '**/src/testing/**/*.ts', 'workspaces/testing/src/**/*.ts'],
     rules: {
       'no-restricted-syntax': ['error', ...ERROR_RULES],
       'no-restricted-imports': 'off',

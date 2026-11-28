@@ -1,8 +1,4 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
-  "workspaces": {
-    "workspaces/base": {
-      "ignoreDependencies": ["vitest"]
-    }
-  }
+  "workspaces": {}
 }

@@ -1,0 +1,66 @@
+{
+  "name": "@leyyo/widecolumn-testing",
+  "version": "2.0.0",
+  "description": "The shared tests of the widecolumn packages of the Leyyo platform, on Vitest (widecolumnSuite): a dev dependency of their tests, never of production code",
+  "keywords": [
+    "leyyo",
+    "widecolumn",
+    "testing",
+    "stable",
+    "typescript",
+    "x-be-component",
+    "x-mr-child"
+  ],
+  "homepage": "https://github.com/leyyo-dev/widecolumn-mono#readme",
+  "bugs": {
+    "url": "https://github.com/leyyo-dev/widecolumn-mono/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/leyyo-dev/widecolumn-mono.git",
+    "directory": "workspaces/testing"
+  },
+  "license": "ISC",
+  "author": {
+    "name": "Mustafa Yelmer"
+  },
+  "type": "module",
+  "exports": {
+    ".": {
+      "@leyyo/widecolumn-mono": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "rimraf dist && tsc -p tsconfig.build.json && node -e \"const fs=require('node:fs');fs.existsSync('src/assets')&&fs.cpSync('src/assets','dist/assets',{recursive:true})\" && leyyo-build manifest",
+    "test": "vitest run",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --check .",
+    "format:fix": "prettier --write .",
+    "test:fix": "vitest run --update",
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
+    "check": "npm run x:type && npm run lint && npm run format && npm run test",
+    "fix": "npm run format:fix && npm run lint:fix",
+    "clean": "rimraf dist",
+    "clean:all": "rimraf dist",
+    "x:type": "tsc --noEmit"
+  },
+  "peerDependencies": {
+    "@leyyo/core": "^2.0.128",
+    "@leyyo/widecolumn": "^2.0.23",
+    "vitest": "^5.0.0"
+  },
+  "devDependencies": {
+    "@leyyo/core": "^2.0.128",
+    "@leyyo/widecolumn": "*"
+  }
+}

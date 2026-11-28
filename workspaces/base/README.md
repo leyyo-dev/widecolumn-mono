@@ -203,7 +203,7 @@ import { WidecolumnMemory } from '@leyyo/widecolumn/testing';
 WidecolumnMemory.named('profiles').configure({});
 ```
 
-`@leyyo/widecolumn/testing/suite` also has `widecolumnSuite`, the tests every driver passes; it runs
+`@leyyo/widecolumn-testing` also has `widecolumnSuite`, the tests every driver passes; it runs
 against the memory database on every test run.
 
 <!-- lists:start -->

@@ -1,5 +1,5 @@
 // The memory database; the shared tests of wide-column drivers (they need Vitest) are in
-// `@leyyo/widecolumn/testing/suite`.
+// `@leyyo/widecolumn-testing`.
 export {
   WidecolumnMemory,
   WidecolumnMemorySetup,

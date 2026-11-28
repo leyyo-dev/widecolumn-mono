@@ -11,7 +11,7 @@ import {
   WidecolumnUnavailableError,
   widecolumns,
 } from '@leyyo/widecolumn';
-import { widecolumnSuite } from '@leyyo/widecolumn/testing/suite';
+import { widecolumnSuite } from '@leyyo/widecolumn-testing';
 import { gcpCredentials } from '@leyyo/cloud-gcp';
 import {
   WIDECOLUMN_BIGTABLE_CONFIG,

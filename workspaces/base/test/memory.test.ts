@@ -3,7 +3,7 @@ import { strict as assert } from 'node:assert';
 import { testMatch } from '@leyyo/core/testing';
 import { widecolumns } from '@leyyo/widecolumn';
 import { WidecolumnMemory } from '@leyyo/widecolumn/testing';
-import { widecolumnSuite } from '@leyyo/widecolumn/testing/suite';
+import { widecolumnSuite } from '@leyyo/widecolumn-testing';
 
 describe('the memory database', () => {
   afterEach(() => {

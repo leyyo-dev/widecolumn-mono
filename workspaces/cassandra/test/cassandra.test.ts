@@ -20,7 +20,7 @@ import {
   WidecolumnUnavailableError,
   widecolumns,
 } from '@leyyo/widecolumn';
-import { widecolumnSuite } from '@leyyo/widecolumn/testing/suite';
+import { widecolumnSuite } from '@leyyo/widecolumn-testing';
 import {
   WIDECOLUMN_CASSANDRA_CONFIG,
   WIDECOLUMN_CASSANDRA_DEFUNCT_READ_TIMEOUT_THRESHOLD,
