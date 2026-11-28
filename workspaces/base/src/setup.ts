@@ -35,7 +35,7 @@ export interface WidecolumnSetupLeyyo<D extends WidecolumnBase> {
   /**
    * Creates the connection without adding it to the pool, for a package that owns it: no
    * `attachGuard`, no name in `widecolumns`; the package opens and closes it.
-   * @throws {DeveloperError} `leyyo.widecolumn.missing-options`, `leyyo.widecolumn.no-config`,
+   * @throws {DeveloperError} `leyyo.widecolumn.missing-options`, `leyyo.core.config.no-config`,
    * `leyyo.core.setup.attached`.
    */
   build(): D;
@@ -145,7 +145,7 @@ export class WidecolumnSetup<
    * Creates the connection and adds it to the pool; it opens at bootstrap.
    * @throws {DeveloperError} `leyyo.core.pool.attach-in-construction`,
    * `leyyo.core.pool.attach-from-package` (`attachGuard`), `leyyo.widecolumn.missing-options` without
-   * `.configure(...)`, `leyyo.widecolumn.no-config`, `leyyo.core.setup.attached`,
+   * `.configure(...)`, `leyyo.core.config.no-config`, `leyyo.core.setup.attached`,
    * `leyyo.widecolumn.duplicate-name` and the checks of the connection.
    */
   attach(): D {
