@@ -21,8 +21,8 @@ import {
 } from '@leyyo/widecolumn-bigtable';
 
 // The tests run when WIDECOLUMN_BIGTABLE_INSTANCE_ID is set, with _PROJECT_ID: against the emulator
-// when WIDECOLUMN_BIGTABLE_API_ENDPOINT is set too (localhost:8086), else against Bigtable itself
-// with Application Default Credentials; skipped otherwise.
+// when WIDECOLUMN_BIGTABLE_API_ENDPOINT is set too (localhost:38086, ly-bigtable-emulator), else
+// against Bigtable itself with Application Default Credentials; skipped otherwise.
 const env = testTool.envOf('WIDECOLUMN_BIGTABLE');
 const instance = env['instanceId'];
 const endpoint = env['apiEndpoint'];

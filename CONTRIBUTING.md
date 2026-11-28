@@ -98,14 +98,15 @@ standard TC39 decorators, `@leyyo/core` imported first.
 - Every driver runs the shared suite of `@leyyo/widecolumn/testing/suite` (`widecolumnSuite`). The
   memory database (`WidecolumnMemory`) and HBase (on a fake REST server) run it always; the others
   when their own keys are set (`dsr.7.1`), and are skipped otherwise. Their values are in the
-  "Env" blocks of the Docker catalog:
+  "Env" blocks of the leyyo catalog (`test-containers/README.md` of leyyo/docker-compose; Azurite with
+  its full connection string, `TableEndpoint=http://127.0.0.1:40002/devstoreaccount1`):
   | Keys                                                                                                     | Local container        |
   | -------------------------------------------------------------------------------------------------------- | ---------------------- |
-  | `WIDECOLUMN_CASSANDRA_CONTACT_POINTS`, `_LOCAL_DATA_CENTER`, `_KEYSPACE` (created), `_USER`, `_PASSWORD` | `my-scylla`            |
-  | `WIDECOLUMN_BIGTABLE_API_ENDPOINT`, `_PROJECT_ID`, `_INSTANCE_ID`                                        | `my-bigtable-emulator` |
+  | `WIDECOLUMN_CASSANDRA_CONTACT_POINTS`, `_LOCAL_DATA_CENTER`, `_KEYSPACE` (created), `_USER`, `_PASSWORD` | `ly-scylla`            |
+  | `WIDECOLUMN_BIGTABLE_API_ENDPOINT`, `_PROJECT_ID`, `_INSTANCE_ID`                                        | `ly-bigtable-emulator` |
   | `WIDECOLUMN_BIGTABLE_PROJECT_ID`, `_INSTANCE_ID` without an endpoint: Bigtable itself, with ADC          | none                   |
-  | `WIDECOLUMN_HBASE_URL`, `_NAMESPACE`, `_USER`, `_PASSWORD`                                               | `my-hbase` (amd64)     |
-  | `WIDECOLUMN_AZURE_CONNECTION_STRING`                                                                     | `my-azurite`           |
+  | `WIDECOLUMN_HBASE_URL`, `_NAMESPACE`, `_USER`, `_PASSWORD`                                               | `ly-hbase` (amd64)     |
+  | `WIDECOLUMN_AZURE_CONNECTION_STRING`                                                                     | `ly-azurite`           |
 
 ## Before committing
 

@@ -19,8 +19,8 @@ import {
 } from '@leyyo/widecolumn-azure';
 import { azureTables } from '@leyyo/widecolumn-azure/sdk';
 
-// The server tests run when WIDECOLUMN_AZURE_CONNECTION_STRING is set, e.g. Azurite's
-// `UseDevelopmentStorage=true` or one with `TableEndpoint=http://localhost:10002/devstoreaccount1`;
+// The server tests run when WIDECOLUMN_AZURE_CONNECTION_STRING is set, e.g. the full
+// connection string of ly-azurite, with `TableEndpoint=http://127.0.0.1:40002/devstoreaccount1`;
 // skipped otherwise.
 const connectionString = testTool.envOf('WIDECOLUMN_AZURE')['connectionString'];
 

@@ -160,7 +160,7 @@ APPLY BATCH;
   });
 });
 
-// The server tests run when WIDECOLUMN_CASSANDRA_CONTACT_POINTS is set (my-scylla, localhost:9042).
+// The server tests run when WIDECOLUMN_CASSANDRA_CONTACT_POINTS is set (ly-scylla, 127.0.0.1:39042).
 const env = testTool.envOf('WIDECOLUMN_CASSANDRA');
 const points = env['contactPoints'];
 

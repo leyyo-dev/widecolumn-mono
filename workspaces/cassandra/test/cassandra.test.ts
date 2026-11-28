@@ -30,9 +30,9 @@ import {
 } from '@leyyo/widecolumn-cassandra';
 import { cassandra } from '@leyyo/widecolumn-cassandra/sdk';
 
-// The server tests run when WIDECOLUMN_CASSANDRA_CONTACT_POINTS is set (localhost:9042), with
-// _LOCAL_DATA_CENTER, _KEYSPACE, _USER and _PASSWORD as the server needs; skipped otherwise. The
-// keyspace is created when it is missing.
+// The server tests run when WIDECOLUMN_CASSANDRA_CONTACT_POINTS is set (127.0.0.1:39042,
+// ly-scylla), with _LOCAL_DATA_CENTER, _KEYSPACE, _USER and _PASSWORD as the server needs; skipped
+// otherwise. The keyspace is created when it is missing.
 const env = testTool.envOf('WIDECOLUMN_CASSANDRA');
 const points = env['contactPoints'];
 const options: WidecolumnCassandraOptions = {
