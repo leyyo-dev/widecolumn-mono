@@ -45,6 +45,8 @@ npm install --save-dev vitest @leyyo/widecolumn-testing
 
 ```ts
 import { widecolumnSuite } from '@leyyo/widecolumn-testing';
+
+widecolumnSuite(2, { attach });
 ```
 
 It is a test package: a dev dependency of tests only, never a dependency of production code, so
@@ -53,4 +55,8 @@ need no Vitest (memory drivers and helpers) stay in `@leyyo/widecolumn/testing`.
 
 ## Exports
 
-- `widecolumnSuite`
+- `widecolumnSuite`: the behaviour every wide-column driver must have; it works on tables of its own and drops them; the scan tests run only where `hasScan` is `true`.
+
+Types:
+
+- `WidecolumnSuiteTarget`: what the suite runs on.

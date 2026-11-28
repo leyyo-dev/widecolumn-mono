@@ -190,8 +190,8 @@ row methods (the operation `execute`).
 
 ## 9. Tests
 
-- `@leyyo/widecolumn/testing` ships the shared suite (`widecolumnSuite` (of `@leyyo/widecolumn-testing`)) and the memory database
-  (`WidecolumnMemory`); the suite runs against the memory database always.
+- `@leyyo/widecolumn/testing` ships the memory database (`WidecolumnMemory`), `@leyyo/widecolumn-testing`
+  the shared suite (`widecolumnSuite`, a dev dependency next to Vitest); the suite runs against the memory database always.
 - HBase runs it always against a fake REST server in memory, and against a server with
   `WIDECOLUMN_HBASE_URL`.
 - Cassandra (`WIDECOLUMN_CASSANDRA_CONTACT_POINTS`), the Bigtable emulator

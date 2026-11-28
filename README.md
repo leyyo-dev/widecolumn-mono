@@ -36,7 +36,8 @@ out as the same error classes. Each workspace versions on its own.
 
 | Workspace | Folder                 | Package                       | What it is                                                           |
 | --------- | ---------------------- | ----------------------------- | -------------------------------------------------------------------- |
-| base      | `workspaces/base`      | `@leyyo/widecolumn`           | the base, the memory database and the shared driver tests            |
+| base      | `workspaces/base`      | `@leyyo/widecolumn`           | the base and the memory database                                     |
+| testing   | `workspaces/testing`   | `@leyyo/widecolumn-testing`   | the shared driver tests, on Vitest; a dev dependency of tests only   |
 | cassandra | `workspaces/cassandra` | `@leyyo/widecolumn-cassandra` | Cassandra, ScyllaDB, Keyspaces, Cosmos DB, Astra on cassandra-driver |
 | bigtable  | `workspaces/bigtable`  | `@leyyo/widecolumn-bigtable`  | Google Cloud Bigtable on @google-cloud/bigtable                      |
 | hbase     | `workspaces/hbase`     | `@leyyo/widecolumn-hbase`     | Apache HBase over its REST server through @leyyo/http                |
