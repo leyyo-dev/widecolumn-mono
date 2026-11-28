@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/widecolumn-cassandra",
-  "version": "2.0.15",
+  "version": "2.0.16",
   "description": "The Cassandra driver of the Leyyo wide-column base, on cassandra-driver; also ScyllaDB, Amazon Keyspaces, Azure Cosmos DB for Apache Cassandra and DataStax Astra",
   "keywords": [
     "leyyo",
@@ -9,6 +9,7 @@
     "cassandra",
     "scylladb",
     "keyspaces",
+    "experimental",
     "typescript",
     "x-be-component",
     "x-mr-child"

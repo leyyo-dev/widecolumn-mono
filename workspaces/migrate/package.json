@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/widecolumn-migrate",
-  "version": "2.0.9",
+  "version": "2.0.10",
   "description": "Migrations and seeds of the wide column databases of @leyyo/widecolumn: steps in code, CQL files on Cassandra, a history table and a lease",
   "keywords": [
     "leyyo",
@@ -9,6 +9,7 @@
     "database",
     "migration",
     "seed",
+    "stable",
     "typescript",
     "x-be-component",
     "x-mr-child"
