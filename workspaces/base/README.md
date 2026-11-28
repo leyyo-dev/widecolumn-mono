@@ -122,6 +122,13 @@ concurrent first calls share one open.
 
 - `WidecolumnHost` reads and checks the config of every attached connection at bootstrap, opened
   or not: a missing or wrong key stops the start.
+- A config reference the driver cannot read is a developer error with core's keys, the same in every
+  area: `leyyo.core.config.no-config` when the setup is built (`.attach()`, or the start for a setup
+  that is not attached) and the driver has no config, so it takes options only, or its config is not
+  a `@Config` class (for a name other than `main`); `leyyo.core.config.wrong-config` when the
+  options are read at start and the reference names another driver's config. Both carry `area`
+  (`widecolumn`) and `name` (the connection) in their params; `wrong-config` adds `expected` and
+  `actual`, the two config classes.
 - A wrong secret or a server that is down shows on the first call, which fails with the mapped
   error of the open; a required connection tries to open again on its next call.
 - The health check of a connection that has not opened yet is `UP` with `connection: idle`, so
