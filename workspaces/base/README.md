@@ -157,6 +157,26 @@ a connection is eager, the first that is set wins:
 connection named other than `main` reads its own key, `WIDECOLUMN_{DRIVER}_{NAME}_EAGER`
 (`WIDECOLUMN_CASSANDRA_PROFILES_EAGER`). `connection.$leyyo.isEager()` tells what was decided.
 
+### Connection scope
+
+`connectionScope` of the options (`WidecolumnOptions`, a `WidecolumnConnectionScope`) says how long
+the client lives: `process` (the default) opens it once (at bootstrap when a connection is eager,
+else on its first call) and shares it with every call until shutdown, so `native` is one object for
+the process. `request` is for runtimes that forbid reusing a socket across requests (Cloudflare
+Workers): one client per request, so `native` belongs to the request that reads it and is never
+kept in a field or across requests. `connection.connectionScope` tells the scope, once the config
+is loaded for a connection that reads its config.
+
+- It is given in code only (`.configure({ connectionScope })`): no driver config reads it, since it
+  follows the runtime, not the deployment.
+- Every driver runs `process` only today, `WidecolumnMemory` included. `request` on one is the
+  developer error `leyyo.widecolumn.unsupported-scope`, never ignored: at `.attach()` for options in
+  code, or at start when a driver turns the values of its config into options that ask for it. A
+  driver that runs per request adds `request` to its `connectionScopes`.
+- A request connection never opens at start: `eager: true` with it is the developer error
+  `leyyo.widecolumn.eager-request` at `.attach()`, and so is `WIDECOLUMN_EAGER=true` at start; the
+  default eagerness of a driver (the memory database's) is ignored under `request`.
+
 ## Optional connections
 
 Every connection is required: an eager one that cannot open at bootstrap stops the start, and one
@@ -267,6 +287,7 @@ The codes of the `DeveloperError`s the package throws: a mistake in the code or 
 | Code                                 | Message                                                                                                     |
 | ------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
 | `leyyo.core.setup.attached`          | This wide-column setup is already attached; create a new one                                                |
+| `leyyo.widecolumn.eager-request`     | ${driver} (${this.name}) opens a client per request and cannot open at start (${given})                     |
 | `leyyo.widecolumn.duplicate-name`    | A wide-column connection of this name is already attached                                                   |
 | `leyyo.widecolumn.invalid-check`     | A conditional write names one cell (`family:qualifier`); a check of a missing cell writes that cell         |
 | `leyyo.widecolumn.invalid-column`    | A column is a family (`profile`) or a family and a qualifier (`profile:name`)                               |
@@ -282,11 +303,14 @@ The codes of the `DeveloperError`s the package throws: a mistake in the code or 
 | `leyyo.widecolumn.no-scan`           | This wide-column database keeps no key order; read rows by key or through native                            |
 | `leyyo.widecolumn.not-found`         | No wide-column connection of this name                                                                      |
 | `leyyo.widecolumn.not-open`          | The native client exists once the connection is open                                                        |
+| `leyyo.widecolumn.unsupported-scope` | ${driver} (${this.name}) does not run with the connection scope ${scope}                                    |
 | `leyyo.core.setup.repeated-option`   | .${method}() can be called once on a wide-column setup                                                      |
 | `leyyo.widecolumn.wrong-class`       | The wide-column connection of this name is of another class                                                 |
 
 ## Literals
 
-The package defines no literals.
+| Type                        | List                             | Values               |
+| --------------------------- | -------------------------------- | -------------------- |
+| `WidecolumnConnectionScope` | `WidecolumnConnectionScopeItems` | `process`, `request` |
 
 <!-- lists:end -->

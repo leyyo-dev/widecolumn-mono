@@ -19,6 +19,7 @@ import { WidecolumnTimeoutError } from './errors/widecolumn-timeout.error.ts';
 import { WidecolumnUnavailableError } from './errors/widecolumn-unavailable.error.ts';
 import { widecolumnHooks, type WidecolumnHook } from './hooks.ts';
 import { widecolumnMetrics, type WidecolumnOperation } from './metrics.ts';
+import type { WidecolumnConnectionScope } from './widecolumn-connection-scope.ts';
 
 const log = logger.named('leyyo.widecolumn.WidecolumnBase');
 
@@ -155,6 +156,15 @@ export interface WidecolumnOptions {
    * `WIDECOLUMN_EAGER` wins over it.
    */
   readonly eager?: boolean | undefined;
+  /**
+   * How long the client of the connection lives: `process` (default), one client for the process;
+   * `request`, one client per request, only on a driver that runs per request
+   * (`connectionScopes`), else a developer error (`leyyo.widecolumn.unsupported-scope`). Given in
+   * code only: no driver config reads it, as it follows the runtime, not the deployment.
+   * It never opens at start: with `eager: true` or `WIDECOLUMN_EAGER=true` the request scope is a
+   * developer error (`leyyo.widecolumn.eager-request`).
+   */
+  readonly connectionScope?: WidecolumnConnectionScope | undefined;
 }
 
 /**
@@ -186,6 +196,9 @@ const MAX_TIMER_MS = 2_147_483_647;
 const DEFAULT_LIMIT = 100;
 
 const NAME = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
+
+/** The scopes of a driver that opens one client for the process. */
+const PROCESS_SCOPE: readonly WidecolumnConnectionScope[] = Object.freeze(['process']);
 
 /** The error classes of the package; an error of them is never mapped again. */
 const OWN_ERRORS: readonly WidecolumnErrorClass[] = [
@@ -262,7 +275,9 @@ export abstract class WidecolumnBase<
   /**
    * Takes the driver, the name, where the settings come from, what `.native(...)` gave and the
    * connection's own hooks (`.hook(...)` of its setup).
-   * @throws {DeveloperError} `leyyo.widecolumn.invalid-name`.
+   * Options given in code are checked here; a config when it is read.
+   * @throws {DeveloperError} `leyyo.widecolumn.invalid-name`, `leyyo.widecolumn.unsupported-scope`,
+   * `leyyo.widecolumn.eager-request`.
    */
   protected constructor(
     tech: string,
@@ -288,6 +303,9 @@ export abstract class WidecolumnBase<
     this._widecolumnSettings = settings;
     this._widecolumnLibrary = library;
     this._widecolumnHooks = hooks;
+    if ('options' in settings) {
+      this._checkScope(settings.options);
+    }
   }
 
   /**
@@ -299,9 +317,10 @@ export abstract class WidecolumnBase<
       options: () => this.resolved(),
       library: this._widecolumnLibrary,
       isEager: () =>
-        this._areaSettings()?.eager ??
-        (this.resolved().eager ?? (this.constructor as { defaultEager?: boolean }).defaultEager) ===
-          true,
+        !this._isPerRequest(this._areaSettings()?.eager) &&
+        (this._areaSettings()?.eager ??
+          (this.resolved().eager ??
+            (this.constructor as { defaultEager?: boolean }).defaultEager) === true),
     };
     return this._widecolumnLeyyo;
   }
@@ -319,7 +338,9 @@ export abstract class WidecolumnBase<
   /**
    * The options, resolved once: those given in code, or the values of the config, read after the
    * config is loaded. Drivers read them when they open, never in their constructor.
-   * @throws {ConfigLoadError}, {DeveloperError} `leyyo.core.config.wrong-config`.
+   * @throws {ConfigLoadError}, {DeveloperError} `leyyo.core.config.wrong-config`,
+   * `leyyo.widecolumn.invalid-option`, `leyyo.widecolumn.unsupported-scope`,
+   * `leyyo.widecolumn.eager-request`.
    */
   protected resolved(): O {
     if (this._widecolumnResolved === undefined) {
@@ -330,9 +351,80 @@ export abstract class WidecolumnBase<
       const options = 'options' in read ? read.options : this.toOptions(read.config);
       this.checkLimitOption('timeoutMs', options.timeoutMs, MAX_TIMER_MS);
       this.checkLimitOption('maxScanRows', options.maxScanRows);
+      if (!('options' in read)) {
+        // Options in code were checked at attach; a driver may turn the config's values.
+        this._checkScope(options);
+      }
       this._widecolumnResolved = options;
     }
     return this._widecolumnResolved;
+  }
+
+  /**
+   * Refuses a `connectionScope` the driver does not run, and `eager: true` with the request scope.
+   * @throws {DeveloperError} `leyyo.widecolumn.unsupported-scope`, `leyyo.widecolumn.eager-request`.
+   */
+  private _checkScope(options: O): void {
+    const scope = this._scopeOf(options);
+    if (this.connectionScopes.includes(scope)) {
+      if (scope === 'request' && options.eager === true) {
+        this._refuseEagerRequest('eager: true');
+      }
+      return;
+    }
+    const driver = this.constructor.name;
+    throw new DeveloperError(
+      'leyyo.widecolumn.unsupported-scope',
+      `${driver} (${this.name}) does not run with the connection scope ${scope}`,
+      {
+        database: this.name,
+        driver,
+        scope,
+        scopes: [...this.connectionScopes],
+        hint: 'A client per request is for runtimes that forbid reusing a socket across requests (Cloudflare Workers); the drivers of Node.js open one client for the process.',
+        fix: `Leave connectionScope out of the options of ${driver} (process), or use a driver that runs per request.`,
+      },
+    );
+  }
+
+  /** The `connectionScope` of the options; `process` without it. */
+  private _scopeOf(options: O): WidecolumnConnectionScope {
+    return options.connectionScope ?? 'process';
+  }
+
+  /**
+   * Whether the connection has the request scope, so nothing opens it at start: its client opens
+   * per request.
+   * @throws {DeveloperError} `leyyo.widecolumn.eager-request` when `WIDECOLUMN_EAGER` (`area`)
+   * turns it on.
+   */
+  private _isPerRequest(area: boolean | undefined): boolean {
+    if (this._scopeOf(this.resolved()) !== 'request') {
+      return false;
+    }
+    if (area === true) {
+      this._refuseEagerRequest('WIDECOLUMN_EAGER=true');
+    }
+    return true;
+  }
+
+  /**
+   * Refuses to open a connection with the request scope at start.
+   * @throws {DeveloperError} `leyyo.widecolumn.eager-request`.
+   */
+  private _refuseEagerRequest(given: string): never {
+    const driver = this.constructor.name;
+    throw new DeveloperError(
+      'leyyo.widecolumn.eager-request',
+      `${driver} (${this.name}) opens a client per request and cannot open at start (${given})`,
+      {
+        database: this.name,
+        driver,
+        given,
+        hint: 'With connectionScope request the client opens for each request and closes after it; at start there is no request, so the connection cannot be eager.',
+        fix: `Leave eager out of the options of the "${this.name}" connection (or set it false) and unset WIDECOLUMN_EAGER and WIDECOLUMN_<DRIVER>_EAGER, or use connectionScope process.`,
+      },
+    );
   }
 
   /**
@@ -411,7 +503,10 @@ export abstract class WidecolumnBase<
   readonly hasScan: boolean = true;
 
   /**
-   * The client of the driver's library, for what Leyyo does not offer.
+   * The client of the driver's library, for what Leyyo does not offer. With `connectionScope`
+   * `process` it is one object for the process; with `request` it may be the client of the
+   * current request only: read it where it is used, never keep it in a field or across requests
+   * (Workers refuse a socket of another request).
    * @throws {DeveloperError} `leyyo.widecolumn.not-open` while the connection is not open: before
    * its first call (or the start, for an eager one) and after its close.
    */
@@ -428,6 +523,25 @@ export abstract class WidecolumnBase<
       );
     }
     return this._native;
+  }
+
+  /**
+   * How long the client of the connection lives: `process` (default), one client opened once and
+   * shared by every call until shutdown, so `native` is the same object for every call; `request`,
+   * one client per request (an edge driver), so `native` belongs to the request that reads it and
+   * is never kept beyond it. Read from the options, so after the config is loaded for a config
+   * source.
+   */
+  get connectionScope(): WidecolumnConnectionScope {
+    return this._scopeOf(this.resolved());
+  }
+
+  /**
+   * The connection scopes the driver runs: `process` only; a driver that opens a client per
+   * request adds `request`. Asked while the connection is built, so a getter, never a field.
+   */
+  protected get connectionScopes(): readonly WidecolumnConnectionScope[] {
+    return PROCESS_SCOPE;
   }
 
   /** Whether the connection is open. */

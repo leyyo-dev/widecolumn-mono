@@ -1,4 +1,5 @@
 import './guard.ts';
+import './literals.ts';
 
 export {
   WIDECOLUMN_DEFAULT_NAME,
@@ -29,6 +30,10 @@ export { WidecolumnTimeoutError } from './errors/widecolumn-timeout.error.ts';
 export { WidecolumnUnavailableError } from './errors/widecolumn-unavailable.error.ts';
 export type { WidecolumnErrorClass } from './base.ts';
 export { WidecolumnHost } from './host.ts';
+export {
+  WidecolumnConnectionScopeItems,
+  type WidecolumnConnectionScope,
+} from './widecolumn-connection-scope.ts';
 export {
   widecolumnMetrics,
   type WidecolumnOperationResult,

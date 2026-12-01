@@ -1,4 +1,8 @@
 {
+  "leyyo.widecolumn.WidecolumnConnectionScope": {
+    "process": "One client for the process",
+    "request": "One client per request"
+  },
   "leyyo.widecolumn.error": {
     "WidecolumnUnavailableError": "Wide-column database {{database}} is unavailable ({{op}})",
     "WidecolumnAuthenticationError": "Wide-column database {{database}} refused the credentials or a right ({{op}})",

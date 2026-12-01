@@ -245,8 +245,22 @@ WidecolumnBigtable.create('events').configure(WIDECOLUMN_BIGTABLE_CONFIG).attach
   there, not at start. `WIDECOLUMN_EAGER=true` brings the start-time check back without a code
   change.
 - Migrations at start open only the connections they have steps for.
+- `connectionScope` (`process`, `request`) is in the options already, so a driver that opens a
+  client per request on an edge runtime comes later without changing the API; the open on the
+  first call stays as it is.
 
 **widecolumn-u138** widecolumn-t134, widecolumn-t135, widecolumn-t136, widecolumn-t137
+
+**widecolumn-d141** widecolumn-t139 — `connectionScope: 'request'` on a driver that runs `process`
+only: refused at attach, or at start when the options come from a config, never ignored.
+
+**widecolumn-e143** widecolumn-t140 — A driver that lists `request` in its `connectionScopes` runs
+per request, and a connection of that scope still opens on its first call, the memory database
+too.
+
+**widecolumn-d142** widecolumn-t140 — `eager` with `connectionScope: 'request'`: refused
+(`leyyo.widecolumn.eager-request`), the option at attach, or `WIDECOLUMN_EAGER=true` at start;
+never ignored.
 
 ## Versions, TTL and conditional writes (planned, todo [1], [2], [3])
 
