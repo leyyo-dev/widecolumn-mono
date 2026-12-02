@@ -257,6 +257,6 @@ describe('sealed fields', () => {
       .decoratorsOf(WidecolumnHbaseConfig, { def: registry.get(Sealed) })
       .map((e) => e.member)
       .sort();
-    testMatch.same(sealed, ['namespace', 'password', 'url', 'user']);
+    testMatch.same(sealed, ['insecure', 'namespace', 'password', 'url', 'user']);
   });
 });

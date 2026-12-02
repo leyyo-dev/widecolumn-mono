@@ -1,4 +1,4 @@
-import { closing } from '@leyyo/core';
+import { closing, transportPolicy } from '@leyyo/core';
 import type { HookSet } from '@leyyo/core';
 import {
   WidecolumnAuthenticationError,
@@ -104,6 +104,44 @@ export class WidecolumnBigtable extends WidecolumnBase<Instance, WidecolumnBigta
   ) {
     super('bigtable', name, settings, library, hooks);
     this._library = library ?? {};
+    // Options given in code are checked at attach; a config section when it is read.
+    if ('options' in settings) {
+      this._checkTransport(settings.options);
+    }
+  }
+
+  /**
+   * The options of the config, checked by the transport policy when they are read (at start).
+   * @throws {DeveloperError} `leyyo.core.transport.refused`, `leyyo.core.transport.no-reason`.
+   */
+  protected override toOptions(values: WidecolumnBigtableOptions): WidecolumnBigtableOptions {
+    this._checkTransport(values);
+    return values;
+  }
+
+  /**
+   * Reports another endpoint to the transport policy of `@leyyo/core` (common-1660): the library
+   * opens an `apiEndpoint`, or the `BIGTABLE_EMULATOR_HOST` it reads itself, without TLS, so it goes
+   * only on loopback (the emulator) or with an exception (`insecure`). Google's own endpoint, the
+   * default, has TLS and is not reported.
+   * @throws {DeveloperError} `leyyo.core.transport.refused`, `leyyo.core.transport.no-reason`.
+   */
+  private _checkTransport(options: WidecolumnBigtableOptions): void {
+    const endpoint = options.apiEndpoint ?? process.env['BIGTABLE_EMULATOR_HOST'];
+    if (endpoint === undefined || endpoint === '') {
+      return;
+    }
+    transportPolicy.check({
+      kind: 'bigtable',
+      name: this.name,
+      address: endpoint,
+      tls: 'none',
+      // The library sends no login over an endpoint without TLS; the rows still travel.
+      hasCredentials: false,
+      insecure: options.insecure,
+      setting:
+        'WIDECOLUMN_BIGTABLE_API_ENDPOINT or BIGTABLE_EMULATOR_HOST (loopback only), or WIDECOLUMN_BIGTABLE_INSECURE_REASON',
+    });
   }
 
   /** The call options of every request: the timeout of the options. */

@@ -1,4 +1,10 @@
-import { DeveloperError, logger, type HookSet } from '@leyyo/core';
+import {
+  DeveloperError,
+  logger,
+  transportPolicy,
+  type HookSet,
+  type TransportTls,
+} from '@leyyo/core';
 import {
   WidecolumnAuthenticationError,
   WidecolumnBase,
@@ -137,6 +143,62 @@ export class WidecolumnCassandra extends WidecolumnBase<Client, WidecolumnCassan
   ) {
     super('cassandra', name, settings, library, hooks);
     this._library = library ?? {};
+    // Options given in code are checked at attach; a config section when it is read.
+    if ('options' in settings) {
+      this._checkTransport(settings.options);
+    }
+  }
+
+  /**
+   * The options of the config, checked by the transport policy when they are read (at start).
+   * @throws {DeveloperError} `leyyo.core.transport.refused`, `leyyo.core.transport.no-reason`.
+   */
+  protected override toOptions(values: WidecolumnCassandraOptions): WidecolumnCassandraOptions {
+    this._checkTransport(values);
+    return values;
+  }
+
+  /**
+   * Reports every contact point to the transport policy of `@leyyo/core` (common-1660): off
+   * loopback the connection goes with TLS and the certificate verified (the password of the
+   * plain-text authenticator goes as it is otherwise), unless it has an exception (`insecure`).
+   * `sslOptions: { rejectUnauthorized: false }` of `.native(...)` reads `unverified`.
+   * @throws {DeveloperError} `leyyo.core.transport.refused`, `leyyo.core.transport.no-reason`.
+   */
+  private _checkTransport(options: WidecolumnCassandraOptions): void {
+    const ssl = this._sslOf(options);
+    // cassandra-driver turns rejectUnauthorized off unless it is given (`connection.js`).
+    const tls: TransportTls =
+      ssl === undefined ? 'none' : ssl.rejectUnauthorized === true ? 'verified' : 'unverified';
+    for (const point of options.contactPoints) {
+      transportPolicy.check({
+        kind: 'cassandra',
+        name: this.name,
+        address: point,
+        tls,
+        hasCredentials: options.user !== undefined || this._library.authProvider !== undefined,
+        insecure: options.insecure,
+        setting:
+          'WIDECOLUMN_CASSANDRA_SSL, the sslOptions of .native(...) (a private CA: sslOptions: { ca }), or WIDECOLUMN_CASSANDRA_INSECURE_REASON',
+      });
+    }
+  }
+
+  /**
+   * The `sslOptions` of cassandra-driver: none with `ssl: false`; with `ssl: true` the ones of
+   * `.native(...)` over `rejectUnauthorized: true` (the driver turns the check off by default);
+   * when `ssl` is missing, the same as `true` when a contact point is off loopback, else the ones
+   * of `.native(...)` as they are.
+   */
+  private _sslOf(
+    options: WidecolumnCassandraOptions,
+  ): NonNullable<WidecolumnCassandraNative['sslOptions']> | undefined {
+    const own = this._library.sslOptions;
+    if (options.ssl === false) {
+      return undefined;
+    }
+    const isOff = options.contactPoints.some((i) => !transportPolicy.isLoopback(i));
+    return options.ssl === true || isOff ? { rejectUnauthorized: true, ...own } : own;
   }
 
   /**
@@ -226,8 +288,15 @@ export class WidecolumnCassandra extends WidecolumnBase<Client, WidecolumnCassan
       });
     }
     const { auth, Client } = await import('cassandra-driver');
+    // TLS by default off loopback (common-1660); `ssl: false` drops the sslOptions of .native(...).
+    // TLS by default off loopback (common-1660); `ssl: false` drops the sslOptions of .native(...).
+    const sslOptions = this._sslOf(this.resolved());
+    const library = Object.fromEntries(
+      Object.entries(this._library).filter(([k]) => k !== 'sslOptions'),
+    ) as WidecolumnCassandraNative;
     const client = new Client({
-      ...this._library,
+      ...library,
+      ...(sslOptions === undefined ? {} : { sslOptions }),
       socketOptions: {
         defunctReadTimeoutThreshold: WIDECOLUMN_CASSANDRA_DEFUNCT_READ_TIMEOUT_THRESHOLD,
         ...this._library.socketOptions,

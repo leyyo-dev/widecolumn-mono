@@ -1,4 +1,4 @@
-import { DeveloperError, logger, type HookSet } from '@leyyo/core';
+import { DeveloperError, logger, transportPolicy, type HookSet } from '@leyyo/core';
 import type { TokenCredential } from '@azure/core-auth';
 import { azureCredentials } from '@leyyo/cloud-azure';
 import {
@@ -149,6 +149,77 @@ export class WidecolumnAzure extends WidecolumnBase<
   ) {
     super('azure', name, settings, library, hooks);
     this._library = library;
+    // Options given in code are checked at attach; a config section when it is read.
+    if ('options' in settings) {
+      this._checkTransport(settings.options);
+    }
+  }
+
+  /**
+   * The options of the config, checked by the transport policy when they are read (at start).
+   * @throws {DeveloperError} `leyyo.core.transport.refused`, `leyyo.core.transport.no-reason`.
+   */
+  protected override toOptions(values: WidecolumnAzureConf): WidecolumnAzureOptions {
+    this._checkTransport(values);
+    return values;
+  }
+
+  /**
+   * Reports the table endpoint to the transport policy of `@leyyo/core` (common-1660): off
+   * loopback it is `https://` (the key or the token signs every call, the rows travel), unless the
+   * connection has an exception (`insecure`). Azurite on loopback goes as it is. Nothing is
+   * reported without an endpoint (refused when it opens, `missing-account`).
+   * @throws {DeveloperError} `leyyo.core.transport.refused`, `leyyo.core.transport.no-reason`.
+   */
+  private _checkTransport(options: WidecolumnAzureConf): void {
+    const endpoint = this._endpointOf(options);
+    if (endpoint === undefined) {
+      return;
+    }
+    transportPolicy.check({
+      kind: 'azure-table',
+      name: this.name,
+      address: endpoint,
+      tls: /^https:/i.test(endpoint) ? 'verified' : 'none',
+      hasCredentials: true,
+      insecure: options.insecure,
+      setting:
+        'WIDECOLUMN_AZURE_URL or WIDECOLUMN_AZURE_CONNECTION_STRING (https), or WIDECOLUMN_AZURE_INSECURE_REASON',
+    });
+  }
+
+  /**
+   * The table endpoint of the options: `url`, else the one of the connection string
+   * (`TableEndpoint`, Azurite's for `UseDevelopmentStorage=true`, or the account's from
+   * `DefaultEndpointsProtocol`, `AccountName` and `EndpointSuffix`).
+   */
+  private _endpointOf(options: WidecolumnAzureConf): string | undefined {
+    if (options.url !== undefined && options.url !== '') {
+      return options.url;
+    }
+    if (options.connectionString === undefined || options.connectionString === '') {
+      return undefined;
+    }
+    const parts = new Map<string, string>();
+    for (const part of options.connectionString.split(';')) {
+      const at = part.indexOf('=');
+      if (at > 0) {
+        parts.set(part.slice(0, at).trim().toLowerCase(), part.slice(at + 1).trim());
+      }
+    }
+    const table = parts.get('tableendpoint');
+    if (table !== undefined) {
+      return table;
+    }
+    if (parts.get('usedevelopmentstorage')?.toLowerCase() === 'true') {
+      return 'http://127.0.0.1:10002';
+    }
+    const account = parts.get('accountname');
+    if (account === undefined) {
+      return undefined;
+    }
+    const protocol = parts.get('defaultendpointsprotocol') ?? 'https';
+    return `${protocol}://${account}.table.${parts.get('endpointsuffix') ?? 'core.windows.net'}`;
   }
 
   /**

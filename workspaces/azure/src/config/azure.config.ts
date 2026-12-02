@@ -1,4 +1,11 @@
-import { Config, Field, Sealed, Secret } from '@leyyo/core';
+import {
+  Config,
+  Field,
+  Sealed,
+  Secret,
+  TransportInsecureConfig,
+  type TransportInsecure,
+} from '@leyyo/core';
 import type { NamedKeyCredential } from '@azure/data-tables';
 import type { SASCredential, TokenCredential } from '@azure/core-auth';
 import type { WidecolumnOptions } from '@leyyo/widecolumn';
@@ -27,6 +34,13 @@ export interface WidecolumnAzureConf extends WidecolumnOptions, AzureCredentials
    * missing, no limit with `0`.
    */
   readonly maxTables?: number | undefined;
+  /**
+   * The exception from the transport policy of `@leyyo/core` (common-1660): off loopback the table
+   * endpoint (of `url` or of the connection string) must be `https://` unless the connection has
+   * `insecure: { reason }`. Azurite on loopback needs none. The reason is required in `staging`
+   * and `production`.
+   */
+  readonly insecure?: TransportInsecure | undefined;
 }
 
 /** The options of an Azure Table connection: those of the config and a credential object. */
@@ -55,6 +69,8 @@ export class WidecolumnAzureConfig
     string | undefined;
   /** `WIDECOLUMN_AZURE_URL`: the table endpoint, instead of a connection string. */
   @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() url: string | undefined;
+  /** `WIDECOLUMN_AZURE_INSECURE_REASON`: the exception from the transport policy, with its reason. */
+  @Field(TransportInsecureConfig) @Sealed() insecure!: TransportInsecureConfig;
   /** `WIDECOLUMN_AZURE_TIMEOUT_MS`: how long one operation may take; 5 minutes when missing, no limit with `0`. */
   @Field('leyyo.core.Integer | undefined') timeoutMs: number | undefined;
   /**

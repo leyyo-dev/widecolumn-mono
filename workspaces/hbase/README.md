@@ -46,7 +46,7 @@ import { WidecolumnHbase } from '@leyyo/widecolumn-hbase';
 
 AxiosProvider.create().attach();
 const logs = WidecolumnHbase.create('logs')
-  .configure({ url: 'http://hbase-rest:8080', namespace: 'app' }) // or WIDECOLUMN_HBASE_CONFIG
+  .configure({ url: 'https://hbase-rest:8443', namespace: 'app' }) // or WIDECOLUMN_HBASE_CONFIG
   .attach();
 
 await logs.put('entries', 'svc#2026-11-07T10:00', { e: { level: 'info', text: 'started' } });
@@ -75,19 +75,33 @@ compare, `304 Not Modified` when it differs), atomic on the region server:
   can't be sent and is a developer error (`leyyo.widecolumn.invalid-check`).
 - `deleteIf` of a whole row deletes all the families of the table (one schema read first).
 
+## Transport security
+
+**Behaviour change (2026-12-02, common-1660):** the calls go through `HttpClient` of
+`@leyyo/http`, which reports its address to the transport policy of `@leyyo/core` when the
+connection opens (at bootstrap with `eager`, else on the first call): off loopback the `url` must
+be `https://` in every environment, else the open fails with `leyyo.core.transport.refused`
+(widecolumn-t148). On loopback (`http://localhost:8080`) nothing changes. Only when something
+else protects the path (a service mesh doing mTLS, a closed network), give the connection an
+exception with its reason: `.configure({ ..., insecure: { reason: 'mTLS by the mesh' } })` or
+`WIDECOLUMN_HBASE_INSECURE_REASON`, or trust the network of the deployment once
+(`TRANSPORT_TRUSTED_HOSTS`). The reason is required in `staging` and `production`; every
+exception is listed in the health output (`transport-exceptions`).
+
 <!-- lists:start -->
 
 ## Environment variables
 
-| Key                              | Type                 | Default    | Secret | Aliases |
-| -------------------------------- | -------------------- | ---------- | ------ | ------- |
-| `WIDECOLUMN_HBASE_URL`           | text                 | (required) |        |         |
-| `WIDECOLUMN_HBASE_NAMESPACE`     | text \| undefined    | (optional) |        |         |
-| `WIDECOLUMN_HBASE_USER`          | text \| undefined    | (optional) |        |         |
-| `WIDECOLUMN_HBASE_PASSWORD`      | text \| undefined    | (optional) | secret |         |
-| `WIDECOLUMN_HBASE_TIMEOUT_MS`    | integer \| undefined | (optional) |        |         |
-| `WIDECOLUMN_HBASE_MAX_SCAN_ROWS` | integer \| undefined | (optional) |        |         |
-| `WIDECOLUMN_HBASE_EAGER`         | boolean \| undefined | (optional) |        |         |
+| Key                                | Type                 | Default    | Secret | Aliases |
+| ---------------------------------- | -------------------- | ---------- | ------ | ------- |
+| `WIDECOLUMN_HBASE_URL`             | text                 | (required) |        |         |
+| `WIDECOLUMN_HBASE_NAMESPACE`       | text \| undefined    | (optional) |        |         |
+| `WIDECOLUMN_HBASE_USER`            | text \| undefined    | (optional) |        |         |
+| `WIDECOLUMN_HBASE_PASSWORD`        | text \| undefined    | (optional) | secret |         |
+| `WIDECOLUMN_HBASE_INSECURE_REASON` | text \| undefined    | (optional) |        |         |
+| `WIDECOLUMN_HBASE_TIMEOUT_MS`      | integer \| undefined | (optional) |        |         |
+| `WIDECOLUMN_HBASE_MAX_SCAN_ROWS`   | integer \| undefined | (optional) |        |         |
+| `WIDECOLUMN_HBASE_EAGER`           | boolean \| undefined | (optional) |        |         |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
 

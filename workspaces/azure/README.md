@@ -70,13 +70,28 @@ to 100 cells and 4 MiB of payload (values in base64) is one transaction of the p
 one several. `/ \ # ?`, the control
 characters and `%` are escaped in keys as `%XX`, so a range over them may sort differently. Tables
 have no families; they are not checked. `timeoutMs` is an abort signal on every call (5 minutes when missing, none with `0`); the transactions of one `put` or `delete` share it. A connection keeps one table client per table, at most `maxTables` (1000 by default, none with `0`); the one used least recently is dropped first. `native` is
-the `TableServiceClient`. For Azurite, pass `.native({ allowInsecureConnection: true })`; `.native(...)` takes the client
+the `TableServiceClient`. For Azurite on loopback, pass `.native({ allowInsecureConnection: true })` (never off loopback, see "Transport security"); `.native(...)` takes the client
 options of `@azure/data-tables`. A credential object only code gives; the config has a connection
 string, a URL with a SAS, or the URL with the Entra ID fields of `@leyyo/cloud-azure` (a client
 secret, a certificate, a federated token file, a managed identity; `DefaultAzureCredential`
 without them). The order is the credential of the code, the connection string, the SAS, then
 Entra ID; Entra ID options together with one of the others are refused
 (`leyyo.widecolumn.azure.repeated-credential`).
+
+## Transport security
+
+**Behaviour change (2026-12-02, common-1660):** the table endpoint (`url`, or the one of the
+connection string: `TableEndpoint`, `DefaultEndpointsProtocol` with `AccountName`, Azurite's for
+`UseDevelopmentStorage=true`) is checked by the transport policy of `@leyyo/core`
+(`transportPolicy`) at attach, or when the config is read at start. Off loopback it must be
+`https://` in every environment; an `http://` one is refused with `leyyo.core.transport.refused`
+(widecolumn-t149), even with `allowInsecureConnection: true`. Before, only the library's own
+`allowInsecureConnection` decided. Azurite on loopback (`http://127.0.0.1:10002`,
+`UseDevelopmentStorage=true`) still goes with `allowInsecureConnection: true` and needs no other
+setting. Azurite off loopback (in a test cluster) needs an exception with its reason:
+`.configure({ ..., insecure: { reason: 'Azurite in the test cluster' } })` or
+`WIDECOLUMN_AZURE_INSECURE_REASON`; the reason is required in `staging` and `production`, and
+every exception is listed in the health output (`transport-exceptions`, widecolumn-t150).
 
 <!-- lists:start -->
 
@@ -86,6 +101,7 @@ Entra ID; Entra ID options together with one of the others are refused
 | ---------------------------------------------- | -------------------- | ---------- | ------ | ------- |
 | `WIDECOLUMN_AZURE_CONNECTION_STRING`           | text \| undefined    | (optional) | secret |         |
 | `WIDECOLUMN_AZURE_URL`                         | text \| undefined    | (optional) | secret |         |
+| `WIDECOLUMN_AZURE_INSECURE_REASON`             | text \| undefined    | (optional) |        |         |
 | `WIDECOLUMN_AZURE_TENANT_ID`                   | text \| undefined    | (optional) |        |         |
 | `WIDECOLUMN_AZURE_CLIENT_ID`                   | text \| undefined    | (optional) |        |         |
 | `WIDECOLUMN_AZURE_CLIENT_SECRET`               | text \| undefined    | (optional) | secret |         |

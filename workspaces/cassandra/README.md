@@ -52,6 +52,7 @@ import { cassandra } from '@leyyo/widecolumn-cassandra/sdk'; // was: import { ca
 ```
 
 ```ts
+import { readFileSync } from 'node:fs';
 import { WIDECOLUMN_CASSANDRA_CONFIG, WidecolumnCassandra } from '@leyyo/widecolumn-cassandra';
 
 WidecolumnCassandra.configure(WIDECOLUMN_CASSANDRA_CONFIG); // WIDECOLUMN_CASSANDRA_*
@@ -62,7 +63,8 @@ const profiles = WidecolumnCassandra.create('profiles')
     keyspace: 'app',
     timeoutMs: 5_000,
   })
-  .native({ sslOptions: { rejectUnauthorized: true } }) // cassandra-driver's own options; optional
+  // cassandra-driver's own options: a server signed by a private CA is verified against that CA
+  .native({ sslOptions: { ca: readFileSync('/etc/ssl/certs/db-ca.pem', 'utf8') } })
   .attach();
 
 await profiles.createTable('users', ['profile']);
@@ -90,6 +92,27 @@ The keyspace is required and must exist. `timeoutMs` is the driver's `readTimeou
 when missing, none with `0`). `native` is
 the cassandra-driver `Client`.
 
+## Transport security
+
+**Behaviour change (2026-12-02, common-1660):** TLS is on by default off loopback, with the
+server's certificate verified, in every environment, through the transport policy of
+`@leyyo/core` (`transportPolicy`), checked for every contact point at attach or when the config is
+read at start. Before, the connection had no TLS unless `.native({ sslOptions })` was given, and
+the plain-text authenticator sent the password as it is.
+
+- `ssl` (`WIDECOLUMN_CASSANDRA_SSL`) is new. Without it, a contact point off loopback turns TLS on
+  with the certificate verified (`rejectUnauthorized: true` under the `sslOptions` of
+  `.native(...)`: cassandra-driver itself turns the check off unless it is given); on loopback nothing changes: the
+  `sslOptions` of `.native(...)`, none without it (widecolumn-t147).
+- `ssl: false` or `.native({ sslOptions: { rejectUnauthorized: false } })` off loopback is refused
+  with `leyyo.core.transport.refused` (widecolumn-t145). A server signed by a private CA is
+  verified against it: `.native({ sslOptions: { ca } })`.
+- Only when something else protects the path (a service mesh doing mTLS, a closed network), give
+  the connection an exception with its reason: `.configure({ ..., ssl: false, insecure: { reason: 'mTLS by the mesh' } })` or `WIDECOLUMN_CASSANDRA_INSECURE_REASON`, or trust the network of the
+  deployment once (`TRANSPORT_TRUSTED_HOSTS`). The reason is required in `staging` and
+  `production`; every exception is warned about once and listed in the health output
+  (`transport-exceptions`, widecolumn-t146).
+
 <!-- lists:start -->
 
 ## Environment variables
@@ -101,6 +124,8 @@ the cassandra-driver `Client`.
 | `WIDECOLUMN_CASSANDRA_KEYSPACE`          | text                 | (required) |        |         |
 | `WIDECOLUMN_CASSANDRA_USER`              | text \| undefined    | (optional) |        |         |
 | `WIDECOLUMN_CASSANDRA_PASSWORD`          | text \| undefined    | (optional) | secret |         |
+| `WIDECOLUMN_CASSANDRA_SSL`               | boolean \| undefined | (optional) |        |         |
+| `WIDECOLUMN_CASSANDRA_INSECURE_REASON`   | text \| undefined    | (optional) |        |         |
 | `WIDECOLUMN_CASSANDRA_TIMEOUT_MS`        | integer \| undefined | (optional) |        |         |
 | `WIDECOLUMN_CASSANDRA_EXECUTE_MAX_ROWS`  | integer \| undefined | (optional) |        |         |
 | `WIDECOLUMN_CASSANDRA_EAGER`             | boolean \| undefined | (optional) |        |         |

@@ -121,7 +121,15 @@ export class WidecolumnHbase extends WidecolumnBase<
   }
 
   protected async open(): Promise<HttpClient> {
-    const { url, tokenProvider, headers, user, password, basicAuth: given } = this.resolved();
+    const {
+      url,
+      tokenProvider,
+      headers,
+      user,
+      password,
+      basicAuth: given,
+      insecure,
+    } = this.resolved();
     const basicAuth =
       given ?? (user === undefined ? undefined : { user, password: password ?? '' });
     // The provider of `@leyyo/http` always has a limit of its own, so a missing or `0` timeoutMs
@@ -138,6 +146,8 @@ export class WidecolumnHbase extends WidecolumnBase<
       ...(tokenProvider === undefined ? {} : { tokenProvider }),
       ...(basicAuth === undefined ? {} : { basicAuth }),
       ...(headers === undefined ? {} : { headers }),
+      // The transport policy decides at construction: https:// off loopback, else the exception.
+      ...(insecure === undefined ? {} : { insecure }),
     });
     await this.check(client);
     return client;

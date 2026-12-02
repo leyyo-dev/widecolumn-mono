@@ -345,7 +345,15 @@ describe('sealed fields', () => {
       .decoratorsOf(WidecolumnCassandraConfig, { def: registry.get(Sealed) })
       .map((e) => e.member)
       .sort();
-    testMatch.same(sealed, ['contactPoints', 'keyspace', 'localDataCenter', 'password', 'user']);
+    testMatch.same(sealed, [
+      'contactPoints',
+      'insecure',
+      'keyspace',
+      'localDataCenter',
+      'password',
+      'ssl',
+      'user',
+    ]);
   });
 });
 

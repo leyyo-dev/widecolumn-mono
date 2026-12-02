@@ -1,12 +1,19 @@
-import { Config, Field, Sealed, Secret } from '@leyyo/core';
+import {
+  Config,
+  Field,
+  Sealed,
+  Secret,
+  TransportInsecureConfig,
+  type TransportInsecure,
+} from '@leyyo/core';
 import type { WidecolumnOptions } from '@leyyo/widecolumn';
 
 /** The FQN of `WidecolumnCassandraConfig`, its token in `.configure(...)`. */
 export const WIDECOLUMN_CASSANDRA_CONFIG = 'leyyo.widecolumn.cassandra.WidecolumnCassandraConfig';
 
 /**
- * The options of a Cassandra connection. The other options of cassandra-driver (TLS, policies,
- * pooling, an `authProvider` of its own) go to `.native(...)`.
+ * The options of a Cassandra connection. The other options of cassandra-driver (`sslOptions` with a
+ * private CA, policies, pooling, an `authProvider` of its own) go to `.native(...)`.
  */
 export interface WidecolumnCassandraOptions extends WidecolumnOptions {
   /** The nodes to reach first, each `host` or `host:port` (`9042` when missing). */
@@ -19,6 +26,20 @@ export interface WidecolumnCassandraOptions extends WidecolumnOptions {
   readonly user?: string | undefined;
   /** The password of the user. */
   readonly password?: string | undefined;
+  /**
+   * TLS: `true` turns it on (the `sslOptions` of `.native(...)`, a private CA, or the defaults with
+   * the certificate verified), `false` off. When missing, on with the certificate verified when a
+   * contact point is off loopback, and the `sslOptions` of `.native(...)` (none without it) on
+   * loopback.
+   */
+  readonly ssl?: boolean | undefined;
+  /**
+   * The exception from the transport policy of `@leyyo/core` (common-1660): off loopback the
+   * connection goes with TLS and the certificate verified unless it has `insecure: { reason }`,
+   * which lets `ssl: false` or `sslOptions: { rejectUnauthorized: false }` through. The reason is
+   * required in `staging` and `production`.
+   */
+  readonly insecure?: TransportInsecure | undefined;
   /**
    * The most rows `execute` reads, page by page; a larger result fails with
    * `WidecolumnQueryError`. `WIDECOLUMN_CASSANDRA_EXECUTE_MAX_ROWS` (100 000) when missing, no
@@ -44,6 +65,12 @@ export class WidecolumnCassandraConfig implements WidecolumnCassandraOptions {
   @Field('leyyo.core.PlainText | undefined') @Sealed() user: string | undefined;
   /** `WIDECOLUMN_CASSANDRA_PASSWORD`: the password of the user. */
   @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() password: string | undefined;
+  /**
+   * `WIDECOLUMN_CASSANDRA_SSL`: TLS; when missing, on with the certificate verified off loopback.
+   */
+  @Field('boolean | undefined') @Sealed() ssl: boolean | undefined;
+  /** `WIDECOLUMN_CASSANDRA_INSECURE_REASON`: the exception from the transport policy, with its reason. */
+  @Field(TransportInsecureConfig) @Sealed() insecure!: TransportInsecureConfig;
   /** `WIDECOLUMN_CASSANDRA_TIMEOUT_MS`: how long one request may take (the driver's `readTimeout`); the driver's 12 s when missing, no limit with `0`. */
   @Field('leyyo.core.Integer | undefined') timeoutMs: number | undefined;
   /**

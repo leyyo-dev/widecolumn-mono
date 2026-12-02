@@ -84,6 +84,19 @@ a connection opens" of `@leyyo/widecolumn`).
 `createTable` sets one version per family, reads take the latest cell, a `put` is one atomic
 mutation of the row. `timeoutMs` is the gax `timeout` of every call (5 minutes when missing, none with `0`). `native` is the `Instance`.
 
+## Transport security
+
+**Behaviour change (2026-12-02, common-1660):** the library talks to another endpoint
+(`apiEndpoint`, or `BIGTABLE_EMULATOR_HOST`, which it reads itself) without TLS, so such an
+endpoint is checked by the transport policy of `@leyyo/core` (`transportPolicy`) at attach, or
+when the config is read at start: it goes only on loopback (the emulator at `localhost:8086` needs
+no setting); off loopback it is refused with `leyyo.core.transport.refused` in every environment
+(widecolumn-t151). Before, any endpoint went. Google's own endpoint, the default, is unchanged. An
+emulator off loopback (in a test cluster) needs an exception with its reason:
+`.configure({ ..., insecure: { reason: 'emulator in the test cluster' } })` or
+`WIDECOLUMN_BIGTABLE_INSECURE_REASON`; the reason is required in `staging` and `production`, and
+every exception is listed in the health output (`transport-exceptions`, widecolumn-t152).
+
 <!-- lists:start -->
 
 ## Environment variables
@@ -96,6 +109,7 @@ mutation of the row. `timeoutMs` is the gax `timeout` of every call (5 minutes w
 | `WIDECOLUMN_BIGTABLE_INSTANCE_ID`                 | text                 | (required) |        |                          |
 | `WIDECOLUMN_BIGTABLE_APP_PROFILE_ID`              | text \| undefined    | (optional) |        |                          |
 | `WIDECOLUMN_BIGTABLE_API_ENDPOINT`                | text \| undefined    | (optional) |        | `BIGTABLE_EMULATOR_HOST` |
+| `WIDECOLUMN_BIGTABLE_INSECURE_REASON`             | text \| undefined    | (optional) |        |                          |
 | `WIDECOLUMN_BIGTABLE_TIMEOUT_MS`                  | integer \| undefined | (optional) |        |                          |
 | `WIDECOLUMN_BIGTABLE_MAX_SCAN_ROWS`               | integer \| undefined | (optional) |        |                          |
 | `WIDECOLUMN_BIGTABLE_EAGER`                       | boolean \| undefined | (optional) |        |                          |

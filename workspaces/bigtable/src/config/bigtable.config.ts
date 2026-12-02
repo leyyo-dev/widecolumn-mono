@@ -1,4 +1,11 @@
-import { Alias, Config, Field, Sealed } from '@leyyo/core';
+import {
+  Alias,
+  Config,
+  Field,
+  Sealed,
+  TransportInsecureConfig,
+  type TransportInsecure,
+} from '@leyyo/core';
 import type { WidecolumnOptions } from '@leyyo/widecolumn';
 import { gcpCredentials, type GcpCredentialsOptions } from '@leyyo/cloud-gcp';
 
@@ -16,8 +23,18 @@ export interface WidecolumnBigtableOptions extends WidecolumnOptions, GcpCredent
   readonly instanceId: string;
   /** The app profile of the requests; the instance's default when missing. */
   readonly appProfileId?: string | undefined;
-  /** Another endpoint, e.g. the emulator's `localhost:8086`; Google's when missing. */
+  /**
+   * Another endpoint, e.g. the emulator's `localhost:8086`; Google's when missing. The library
+   * talks to another endpoint without TLS, so off loopback it needs `insecure`.
+   */
   readonly apiEndpoint?: string | undefined;
+  /**
+   * The exception from the transport policy of `@leyyo/core` (common-1660): another endpoint
+   * (`apiEndpoint`, `BIGTABLE_EMULATOR_HOST`) gets no TLS from the library, so off loopback it is
+   * refused unless the connection has `insecure: { reason }`. The reason is required in
+   * `staging` and `production`.
+   */
+  readonly insecure?: TransportInsecure | undefined;
 }
 
 /**
@@ -41,6 +58,8 @@ export class WidecolumnBigtableConfig
   @Alias('BIGTABLE_EMULATOR_HOST')
   @Sealed()
   apiEndpoint: string | undefined;
+  /** `WIDECOLUMN_BIGTABLE_INSECURE_REASON`: the exception from the transport policy, with its reason. */
+  @Field(TransportInsecureConfig) @Sealed() insecure!: TransportInsecureConfig;
   /** `WIDECOLUMN_BIGTABLE_TIMEOUT_MS`: how long one operation may take; 5 minutes when missing, no limit with `0`. */
   @Field('leyyo.core.Integer | undefined') timeoutMs: number | undefined;
   /**

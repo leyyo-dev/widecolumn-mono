@@ -1,4 +1,11 @@
-import { Config, Field, Sealed, Secret } from '@leyyo/core';
+import {
+  Config,
+  Field,
+  Sealed,
+  Secret,
+  TransportInsecureConfig,
+  type TransportInsecure,
+} from '@leyyo/core';
 import type { BasicAuthProvider, BasicCredentials, TokenProvider } from '@leyyo/http';
 import type { WidecolumnOptions } from '@leyyo/widecolumn';
 
@@ -11,7 +18,7 @@ export const WIDECOLUMN_HBASE_CONFIG = 'leyyo.widecolumn.hbase.WidecolumnHbaseCo
  * (`WidecolumnHbaseOptions`).
  */
 export interface WidecolumnHbaseConf extends WidecolumnOptions {
-  /** The address of the HBase REST server: `http://hbase-rest:8080`. */
+  /** The address of the HBase REST server: `https://hbase-rest:8443` (`http://` on loopback). */
   readonly url: string;
   /** The namespace of the tables; `default` when missing. */
   readonly namespace?: string | undefined;
@@ -19,6 +26,12 @@ export interface WidecolumnHbaseConf extends WidecolumnOptions {
   readonly user?: string | undefined;
   /** The password of Basic auth. */
   readonly password?: string | undefined;
+  /**
+   * The exception from the transport policy of `@leyyo/core` (common-1660), given to the
+   * `HttpClient`: off loopback the `url` must be `https://` unless the connection has
+   * `insecure: { reason }`. The reason is required in `staging` and `production`.
+   */
+  readonly insecure?: TransportInsecure | undefined;
 }
 
 /** The options of an HBase connection: those of the config, and what only code can give. */
@@ -49,6 +62,8 @@ export class WidecolumnHbaseConfig implements WidecolumnHbaseConf {
   @Field('leyyo.core.PlainText | undefined') @Sealed() user: string | undefined;
   /** `WIDECOLUMN_HBASE_PASSWORD`: the password of Basic auth. */
   @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() password: string | undefined;
+  /** `WIDECOLUMN_HBASE_INSECURE_REASON`: the exception from the transport policy, with its reason. */
+  @Field(TransportInsecureConfig) @Sealed() insecure!: TransportInsecureConfig;
   /** `WIDECOLUMN_HBASE_TIMEOUT_MS`: how long one request may take; the limit of the http-client provider when missing or `0`. */
   @Field('leyyo.core.Integer | undefined') timeoutMs: number | undefined;
   /**
