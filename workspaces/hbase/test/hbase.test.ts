@@ -61,7 +61,8 @@ describe.skipIf(url !== undefined)('HBase on a fake REST server', () => {
   });
 
   widecolumnSuite(3, {
-    attach: (name) => WidecolumnHbase.create(name).configure({ url: 'http://hbase:8080' }).attach(),
+    attach: (name) =>
+      WidecolumnHbase.create(name).configure({ url: 'https://hbase:8080' }).attach(),
   });
 
   describe('requests', () => {
@@ -71,7 +72,7 @@ describe.skipIf(url !== undefined)('HBase on a fake REST server', () => {
 
     test('[widecolumn-t119] sends keys and columns encoded, values in Base64, and no correlation id', async () => {
       const db = WidecolumnHbase.create('requests')
-        .configure({ url: 'http://hbase:8080', namespace: 'app' })
+        .configure({ url: 'https://hbase:8080', namespace: 'app' })
         .attach();
       await db.connect();
       await db.createTable('t', ['f']);
@@ -81,8 +82,8 @@ describe.skipIf(url !== undefined)('HBase on a fake REST server', () => {
         cells: { f: { 'q:1': 'v' } },
       });
       const urls = server.sent.map((r) => `${r.method} ${r.url}`);
-      assert.ok(urls.includes('PUT http://hbase:8080/app%3At/a%2Fb%2Cc'));
-      assert.ok(urls.includes('GET http://hbase:8080/app%3At/a%2Fb%2Cc/f:q%3A1'));
+      assert.ok(urls.includes('PUT https://hbase:8080/app%3At/a%2Fb%2Cc'));
+      assert.ok(urls.includes('GET https://hbase:8080/app%3At/a%2Fb%2Cc/f:q%3A1'));
       const put = server.sent.find((r) => r.method === 'PUT' && r.url.endsWith('%2Cc'));
       testMatch.same(JSON.parse(new TextDecoder().decode(put?.body)), {
         Row: [
@@ -98,7 +99,7 @@ describe.skipIf(url !== undefined)('HBase on a fake REST server', () => {
     });
 
     test('[widecolumn-t120] maps the exceptions named in the answer, then the HTTP status', async () => {
-      const db = WidecolumnHbase.create('errors').configure({ url: 'http://hbase:8080' }).attach();
+      const db = WidecolumnHbase.create('errors').configure({ url: 'https://hbase:8080' }).attach();
       await db.connect();
       const cases: [number, string, abstract new (...args: never[]) => object][] = [
         [
@@ -122,7 +123,7 @@ describe.skipIf(url !== undefined)('HBase on a fake REST server', () => {
 
     test('[widecolumn-t121] the user and the password of the options go as Basic auth', async () => {
       const db = WidecolumnHbase.create('basic')
-        .configure({ url: 'http://hbase:8080', user: 'ada', password: 'secret' })
+        .configure({ url: 'https://hbase:8080', user: 'ada', password: 'secret' })
         .attach();
       await db.connect();
       const headers = Object.entries(server.sent.at(-1)?.headers ?? {});
@@ -132,14 +133,14 @@ describe.skipIf(url !== undefined)('HBase on a fake REST server', () => {
 
     test('[widecolumn-t122] a request over its timeout fails that call; only a network failure is unavailable', () => {
       const db = WidecolumnHbase.create('timeouts')
-        .configure({ url: 'http://hbase:8080' })
+        .configure({ url: 'https://hbase:8080' })
         .attach();
       assert.ok(db.mapError(new HttpClientTimeoutError()) instanceof WidecolumnTimeoutError);
       assert.ok(db.mapError(new HttpClientNetworkError()) instanceof WidecolumnUnavailableError);
     });
 
     test('[widecolumn-t123] putIf and deleteIf send check-and-put and check-and-delete, the check cell last', async () => {
-      const db = WidecolumnHbase.create('checks').configure({ url: 'http://hbase:8080' }).attach();
+      const db = WidecolumnHbase.create('checks').configure({ url: 'https://hbase:8080' }).attach();
       await db.connect();
       await db.createTable('locks', ['lease', 'meta']);
       const b64 = (text: string): string => Buffer.from(text).toString('base64');
@@ -154,7 +155,7 @@ describe.skipIf(url !== undefined)('HBase on a fake REST server', () => {
         ),
         true,
       );
-      assert.equal(server.sent.at(-1)?.url, 'http://hbase:8080/locks/job?check=put');
+      assert.equal(server.sent.at(-1)?.url, 'https://hbase:8080/locks/job?check=put');
       testMatch.same(bodyOf(), {
         Row: [
           {
@@ -185,7 +186,7 @@ describe.skipIf(url !== undefined)('HBase on a fake REST server', () => {
         await db.deleteIf('locks', 'job', { column: 'lease:holder', value: 'pod-a' }),
         true,
       );
-      assert.equal(server.sent.at(-1)?.url, 'http://hbase:8080/locks/job?check=delete');
+      assert.equal(server.sent.at(-1)?.url, 'https://hbase:8080/locks/job?check=delete');
       testMatch.same(bodyOf(), {
         Row: [
           {
@@ -202,7 +203,9 @@ describe.skipIf(url !== undefined)('HBase on a fake REST server', () => {
     });
 
     test('[widecolumn-t124] a missing cell that putIf does not write is a developer error', async () => {
-      const db = WidecolumnHbase.create('missing').configure({ url: 'http://hbase:8080' }).attach();
+      const db = WidecolumnHbase.create('missing')
+        .configure({ url: 'https://hbase:8080' })
+        .attach();
       await db.connect();
       await db.createTable('locks', ['lease', 'meta']);
       await assert.rejects(
@@ -226,22 +229,22 @@ describe('config', () => {
   });
 
   test('[widecolumn-t125] the main connection reads WIDECOLUMN_HBASE_*, another name its own keys', () => {
-    vi.stubEnv('WIDECOLUMN_HBASE_URL', 'http://hbase:8080');
+    vi.stubEnv('WIDECOLUMN_HBASE_URL', 'https://hbase:8080');
     vi.stubEnv('WIDECOLUMN_HBASE_NAMESPACE', 'app');
     vi.stubEnv('WIDECOLUMN_HBASE_TIMEOUT_MS', '2000');
-    vi.stubEnv('WIDECOLUMN_HBASE_EVENTS_URL', 'http://events:8080');
+    vi.stubEnv('WIDECOLUMN_HBASE_EVENTS_URL', 'https://events:8080');
     vi.stubEnv('WIDECOLUMN_HBASE_EVENTS_USER', 'ada');
     vi.stubEnv('WIDECOLUMN_HBASE_EVENTS_PASSWORD', 'secret');
     const main = WidecolumnHbase.create().configure(WIDECOLUMN_HBASE_CONFIG).attach();
     const events = WidecolumnHbase.create('events').configure(WIDECOLUMN_HBASE_CONFIG).attach();
     config.load({ sources: [envSource()] });
     testMatch.like(main.$leyyo.options(), {
-      url: 'http://hbase:8080',
+      url: 'https://hbase:8080',
       namespace: 'app',
       timeoutMs: 2000,
     });
     testMatch.like(events.$leyyo.options(), {
-      url: 'http://events:8080',
+      url: 'https://events:8080',
       user: 'ada',
       password: 'secret',
     });

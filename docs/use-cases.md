@@ -299,8 +299,9 @@ wide column connection: write or delete only while one cell holds a value (or is
 atomically, with each database's own primitive: a lightweight transaction, `checkAndMutateRow`,
 HBase's check-and-put, an Azure ETag.
 
-**What it brings.** One code for a lock on four databases, tested by one shared suite; the lease of
-`@leyyo/widecolumn-migrate` is built on it.
+**What it brings.** One code for a lock on four databases, tested by one shared suite; the history of
+`@leyyo/widecolumn-migrate` was guarded by a lease on it until 2026-12-02 (its lock is
+`@leyyo/lock` now).
 
 **widecolumn-u19**
 
@@ -314,7 +315,7 @@ the application.
 
 **What Leyyo offers.** `widecolumnMigrations.define(...)` on every database, CQL files on Cassandra
 (`migrations/cassandra/main/V001__rides.cql`, checksummed), the history in a `leyyo_migrations`
-table, one pod at a time through a lease cell, `leyyo migrate widecolumn --cassandra`,
+table, one pod at a time through `migrateLock` on `@leyyo/lock`, `leyyo migrate widecolumn --cassandra`,
 `WIDECOLUMN_MIGRATE_ON_START` (`leyyo start --migrate`).
 
 **What it brings.** The rules of the SQL and document migrations, one engine (`@leyyo/migrate`);
@@ -322,6 +323,7 @@ tables and Cassandra's indexes and views shipped with the code.
 
 **Why it is shaped this way.** CQL files only on Cassandra and steps in code everywhere (the user,
 2026-11-20): Bigtable, HBase and Azure Tables have no statement language and no secondary indexes.
-The lease needed an atomic conditional write in the base API, so every driver got one natively.
+The lease it had until 2026-12-02 needed an atomic conditional write in the base API, so every
+driver got one natively.
 
 **widecolumn-u20**

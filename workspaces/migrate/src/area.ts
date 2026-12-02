@@ -26,7 +26,8 @@ export const widecolumnSeeds = books.seeds;
 /**
  * The wide column area of `@leyyo/migrate`: the attached connections of `@leyyo/widecolumn`, their
  * steps in code and, on Cassandra, their CQL files (`migrations/cassandra/{connection}/V001__x.cql`,
- * `seeds/cassandra/{connection}/{environment}/S001__x.cql`), under a lease per connection.
+ * `seeds/cassandra/{connection}/{environment}/S001__x.cql`), under the lock of
+ * `migrateLock` per connection.
  */
 export const widecolumnArea: MigrateArea<WidecolumnBase, WidecolumnBase> = {
   area: 'widecolumn',
@@ -56,7 +57,7 @@ export interface WidecolumnMigrate {
    * the name `main` when it is left out), or of every attached connection that has migrations.
    * @throws {DeveloperError} the developer errors of `migrateRunner.run` of `@leyyo/migrate`,
    * `leyyo.widecolumn.migrate.no-cql`.
-   * @throws {MigrateLockTimeoutError} when another process held a connection's lease too long.
+   * @throws {MigrateLockTimeoutError} when another process held a connection's lock too long.
    * @throws {BaseError} the error of a failing step; the steps before it stay applied.
    */
   migrate(args?: readonly string[]): Promise<readonly MigrateReport[]>;

@@ -75,13 +75,17 @@ widecolumnMigrations.define({
   comments; a `BEGIN BATCH ... APPLY BATCH` is one statement. They run through `execute` of
   `@leyyo/widecolumn-cassandra`, one after another, with a SHA-256 checksum: a file changed after it
   ran stops the run. A CQL file of another database is not read.
-- **History.** `leyyo_migrations` on each connection (families `step` and `lease`), made when
+- **History.** `leyyo_migrations` on each connection (family `step`), made when
   missing: one row, `history`, a cell per step (`migration:3`) with its name, checksum, time and
   duration.
-- **One pod.** A lease cell (`lease:state`, the holder and its time) taken and renewed with
-  `putIf` and given up with `deleteIf` of `@leyyo/widecolumn`, atomic on every database. Another pod
-  waits up to 5 minutes (`MigrateLockTimeoutError`); the lease of a pod that died is taken over
-  once its time is up. Its time is the clock of the pod that wrote it.
+- **One pod.** `migrateLock` of `@leyyo/migrate` holds the run: the lock `migrate:<tech>/<name>`
+  in the lock store the application attaches, `locks.use(recordsLockStore({ store: 'main' }))` of
+  `@leyyo/lock-records` or `locks.use(cacheLockStore('main'))` of `@leyyo/lock-cache` on Redis
+  (2026-12-02; a lease cell of the history table before, judged by the clocks of the pods). It is judged by the
+  clock of the lock store, renewed every 20 seconds (a lease lasts 60) and freed at the end.
+  Another pod waits up to 5 minutes, then fails with `MigrateLockTimeoutError`; the lock of a pod
+  that died is taken once its lease ends. A lock lost before a step (`MigrateLeaseLostError`)
+  stops the run. A run without a lock store stops with a developer error that names what to attach.
 - **No transaction.** A failing step may leave part of its work done (and not recorded): write
   steps that may run again (`createTable`, `IF NOT EXISTS`).
 
@@ -99,3 +103,8 @@ widecolumnMigrations.define({
 At start the migrations and seeds open only the connections they have steps for: a connection that
 is not eager (`@leyyo/widecolumn`, "When a connection opens") and has no migration or seed stays
 closed and opens on its first call later.
+
+## Testing
+
+In tests the lock takes the memory store of `@leyyo/lock-testing`: `locks.use(memoryLockStore())`
+before, `locks.$testReset()` after each test.

@@ -3,9 +3,11 @@ import { strict as assert } from 'node:assert';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { config, connections, packageAssets, tasks, type DeveloperError } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
-import { MigrateLockTimeoutError } from '@leyyo/migrate';
+import { locks } from '@leyyo/lock';
+import { fakeLockClock, memoryLockStore } from '@leyyo/lock-testing';
 import { WidecolumnHost, widecolumns, type WidecolumnBase } from '@leyyo/widecolumn';
 import { WidecolumnMemory } from '@leyyo/widecolumn/testing';
 import { WidecolumnCassandra } from '@leyyo/widecolumn-cassandra';
@@ -52,6 +54,7 @@ beforeEach(() => {
   appDir = mkdtempSync(join(tmpdir(), 'leyyo-widecolumn-migrate-'));
   packageAssets.useAppDir(appDir);
   config.load({ sources: [testTool.source({ DEPLOY_ENV: 'test' }, 'env')] });
+  locks.use(memoryLockStore());
 });
 
 afterEach(async () => {
@@ -61,6 +64,7 @@ afterEach(async () => {
   widecolumnMigrations.$testReset();
   widecolumnSeeds.$testReset();
   config.$testReset();
+  locks.$testReset();
   rmSync(appDir, { recursive: true, force: true });
 });
 
@@ -84,30 +88,25 @@ describe('migrations of a wide column connection', () => {
       name: 'rides-1',
       checksum: null,
     });
-    // The lease is given up after the run.
-    assert.equal(await db.find(WIDECOLUMN_MIGRATE_TABLE, 'lease'), undefined);
+    // The lock is freed after the run.
+    assert.notEqual(await locks.tryAcquire('migrate:memory/main'), undefined);
   });
 
-  test('[widecolumn-t128] the lease of a process that died is taken once its time is up; a long wait fails', async () => {
-    vi.useFakeTimers();
-    const db = await memory();
-    await db.createTable(WIDECOLUMN_MIGRATE_TABLE, ['step', 'lease']);
-    await db.put(WIDECOLUMN_MIGRATE_TABLE, 'lease', {
-      lease: { state: `dead-pod|${String(Date.now() + 90_000)}` },
-    });
+  test('[widecolumn-t144] the run holds migrate:<tech>/<name> of the lock store: it waits for another pod, and takes the lock of a dead one once its lease ends', async () => {
+    locks.$testReset();
+    const clock = fakeLockClock(1_000_000);
+    locks.use(memoryLockStore({ clock }));
+    await memory();
+    // A pod that died while it held the lock: its lease is never renewed.
+    assert.notEqual(await locks.tryAcquire('migrate:memory/main', { leaseMs: 90_000 }), undefined);
     const ran: string[] = [];
     ridesMigration(ran);
     const run = widecolumnMigrate.migrate();
-    await vi.advanceTimersByTimeAsync(91_000);
+    await sleep(100);
+    testMatch.same(ran, []);
+    clock.advance(90_001);
     await run;
     testMatch.same(ran, ['1']);
-    await db.put(WIDECOLUMN_MIGRATE_TABLE, 'lease', {
-      lease: { state: `busy-pod|${String(Date.now() + 600_000)}` },
-    });
-    ridesMigration(ran, 2);
-    const waiting = testTool.rejectionOf(widecolumnMigrate.migrate());
-    await vi.advanceTimersByTimeAsync(301_000);
-    assert.ok((await waiting) instanceof MigrateLockTimeoutError);
   });
 
   test('[widecolumn-t129] seeds of DEPLOY_ENV on the connections named, and the tasks of the area', async () => {
