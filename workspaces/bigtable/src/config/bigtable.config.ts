@@ -50,26 +50,35 @@ export class WidecolumnBigtableConfig
   implements WidecolumnBigtableOptions
 {
   /** `WIDECOLUMN_BIGTABLE_INSTANCE_ID`: the Bigtable instance. */
-  @Field('leyyo.core.PlainText') @Sealed() instanceId!: string;
+  @Field('leyyo.core.PlainText')
+  @Sealed()
+  instanceId!: string;
   /** `WIDECOLUMN_BIGTABLE_APP_PROFILE_ID`: the app profile; the instance's default when missing. */
-  @Field('leyyo.core.PlainText | undefined') @Sealed() appProfileId: string | undefined;
+  @Field('leyyo.core.PlainText | undefined')
+  @Sealed()
+  appProfileId: string | undefined;
   /** `WIDECOLUMN_BIGTABLE_API_ENDPOINT`, else `BIGTABLE_EMULATOR_HOST`: another endpoint. */
   @Field('leyyo.core.PlainText | undefined')
   @Alias('BIGTABLE_EMULATOR_HOST')
   @Sealed()
   apiEndpoint: string | undefined;
   /** `WIDECOLUMN_BIGTABLE_INSECURE_REASON`: the exception from the transport policy, with its reason. */
-  @Field(TransportInsecureConfig) @Sealed() insecure!: TransportInsecureConfig;
+  @Field(TransportInsecureConfig)
+  @Sealed()
+  insecure!: TransportInsecureConfig;
   /** `WIDECOLUMN_BIGTABLE_TIMEOUT_MS`: how long one operation may take; 5 minutes when missing, no limit with `0`. */
-  @Field('leyyo.core.Integer | undefined') timeoutMs: number | undefined;
+  @Field('leyyo.core.Integer | undefined')
+  timeoutMs: number | undefined;
   /**
    * `WIDECOLUMN_BIGTABLE_MAX_SCAN_ROWS`: the most rows one scan reads (a larger `limit` is lowered
    * to it); 100 000 when missing, no limit with `0`.
    */
-  @Field('leyyo.core.Integer | undefined') maxScanRows: number | undefined;
+  @Field('leyyo.core.Integer | undefined')
+  maxScanRows: number | undefined;
   /**
    * `WIDECOLUMN_BIGTABLE_EAGER`: the connection opens at start; off when missing (it opens on its first
    * call). `WIDECOLUMN_EAGER` wins over it.
    */
-  @Field('boolean | undefined') eager: boolean | undefined;
+  @Field('boolean | undefined')
+  eager: boolean | undefined;
 }

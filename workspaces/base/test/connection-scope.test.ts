@@ -27,7 +27,8 @@ afterEach(async () => {
   onDemand: true,
 })
 class ScopedMemoryConfig implements WidecolumnOptions {
-  @Field('leyyo.core.Integer') timeoutMs!: number;
+  @Field('leyyo.core.Integer')
+  timeoutMs!: number;
 }
 
 /**

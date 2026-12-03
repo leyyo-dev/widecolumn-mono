@@ -339,10 +339,14 @@ describe('injection', () => {
   test('[widecolumn-t81] injects a connection by its name and by its class', () => {
     @Injectable()
     class ProfileService {
-      @InjectWidecolumn() accessor main!: WidecolumnBase;
-      @InjectWidecolumn('profiles') accessor profiles!: WidecolumnBase;
-      @InjectWidecolumn(FakeDatabase, 'profiles') accessor typed!: FakeDatabase;
-      @InjectWidecolumn(OtherDatabase, 'profiles') accessor wrong!: OtherDatabase;
+      @InjectWidecolumn()
+      accessor main!: WidecolumnBase;
+      @InjectWidecolumn('profiles')
+      accessor profiles!: WidecolumnBase;
+      @InjectWidecolumn(FakeDatabase, 'profiles')
+      accessor typed!: FakeDatabase;
+      @InjectWidecolumn(OtherDatabase, 'profiles')
+      accessor wrong!: OtherDatabase;
     }
     const service = new ProfileService();
     const main = FakeDatabase.create().configure({}).attach();

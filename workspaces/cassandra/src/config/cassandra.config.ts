@@ -56,31 +56,49 @@ export interface WidecolumnCassandraOptions extends WidecolumnOptions {
 @Config(WIDECOLUMN_CASSANDRA_CONFIG, { prefix: 'WIDECOLUMN_CASSANDRA', onDemand: true })
 export class WidecolumnCassandraConfig implements WidecolumnCassandraOptions {
   /** `WIDECOLUMN_CASSANDRA_CONTACT_POINTS`: the nodes to reach first, `;`-separated. */
-  @Field('List<leyyo.core.PlainText>') @Sealed() contactPoints!: string[];
+  @Field('List<leyyo.core.PlainText>')
+  @Sealed()
+  contactPoints!: string[];
   /** `WIDECOLUMN_CASSANDRA_LOCAL_DATA_CENTER`: the data center the driver talks to. */
-  @Field('leyyo.core.PlainText') @Sealed() localDataCenter!: string;
+  @Field('leyyo.core.PlainText')
+  @Sealed()
+  localDataCenter!: string;
   /** `WIDECOLUMN_CASSANDRA_KEYSPACE`: the keyspace of the tables. */
-  @Field('leyyo.core.PlainText') @Sealed() keyspace!: string;
+  @Field('leyyo.core.PlainText')
+  @Sealed()
+  keyspace!: string;
   /** `WIDECOLUMN_CASSANDRA_USER`: the user; no login when missing. */
-  @Field('leyyo.core.PlainText | undefined') @Sealed() user: string | undefined;
+  @Field('leyyo.core.PlainText | undefined')
+  @Sealed()
+  user: string | undefined;
   /** `WIDECOLUMN_CASSANDRA_PASSWORD`: the password of the user. */
-  @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() password: string | undefined;
+  @Field('leyyo.core.PlainText | undefined')
+  @Secret()
+  @Sealed()
+  password: string | undefined;
   /**
    * `WIDECOLUMN_CASSANDRA_SSL`: TLS; when missing, on with the certificate verified off loopback.
    */
-  @Field('boolean | undefined') @Sealed() ssl: boolean | undefined;
+  @Field('boolean | undefined')
+  @Sealed()
+  ssl: boolean | undefined;
   /** `WIDECOLUMN_CASSANDRA_INSECURE_REASON`: the exception from the transport policy, with its reason. */
-  @Field(TransportInsecureConfig) @Sealed() insecure!: TransportInsecureConfig;
+  @Field(TransportInsecureConfig)
+  @Sealed()
+  insecure!: TransportInsecureConfig;
   /** `WIDECOLUMN_CASSANDRA_TIMEOUT_MS`: how long one request may take (the driver's `readTimeout`); the driver's 12 s when missing, no limit with `0`. */
-  @Field('leyyo.core.Integer | undefined') timeoutMs: number | undefined;
+  @Field('leyyo.core.Integer | undefined')
+  timeoutMs: number | undefined;
   /**
    * `WIDECOLUMN_CASSANDRA_EXECUTE_MAX_ROWS`: the most rows `execute` reads, page by page; a larger
    * result fails; 100 000 when missing, no limit with `0`.
    */
-  @Field('leyyo.core.Integer | undefined') executeMaxRows: number | undefined;
+  @Field('leyyo.core.Integer | undefined')
+  executeMaxRows: number | undefined;
   /**
    * `WIDECOLUMN_CASSANDRA_EAGER`: the connection opens at start; off when missing (it opens on its first
    * call). `WIDECOLUMN_EAGER` wins over it.
    */
-  @Field('boolean | undefined') eager: boolean | undefined;
+  @Field('boolean | undefined')
+  eager: boolean | undefined;
 }

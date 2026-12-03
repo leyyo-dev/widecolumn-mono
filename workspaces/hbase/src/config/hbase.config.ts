@@ -55,25 +55,39 @@ export interface WidecolumnHbaseOptions extends WidecolumnHbaseConf {
 @Config(WIDECOLUMN_HBASE_CONFIG, { prefix: 'WIDECOLUMN_HBASE', onDemand: true })
 export class WidecolumnHbaseConfig implements WidecolumnHbaseConf {
   /** `WIDECOLUMN_HBASE_URL`: the address of the REST server. */
-  @Field('leyyo.core.PlainText') @Sealed() url!: string;
+  @Field('leyyo.core.PlainText')
+  @Sealed()
+  url!: string;
   /** `WIDECOLUMN_HBASE_NAMESPACE`: the namespace of the tables; `default` when missing. */
-  @Field('leyyo.core.PlainText | undefined') @Sealed() namespace: string | undefined;
+  @Field('leyyo.core.PlainText | undefined')
+  @Sealed()
+  namespace: string | undefined;
   /** `WIDECOLUMN_HBASE_USER`: the user of Basic auth; none when missing. */
-  @Field('leyyo.core.PlainText | undefined') @Sealed() user: string | undefined;
+  @Field('leyyo.core.PlainText | undefined')
+  @Sealed()
+  user: string | undefined;
   /** `WIDECOLUMN_HBASE_PASSWORD`: the password of Basic auth. */
-  @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() password: string | undefined;
+  @Field('leyyo.core.PlainText | undefined')
+  @Secret()
+  @Sealed()
+  password: string | undefined;
   /** `WIDECOLUMN_HBASE_INSECURE_REASON`: the exception from the transport policy, with its reason. */
-  @Field(TransportInsecureConfig) @Sealed() insecure!: TransportInsecureConfig;
+  @Field(TransportInsecureConfig)
+  @Sealed()
+  insecure!: TransportInsecureConfig;
   /** `WIDECOLUMN_HBASE_TIMEOUT_MS`: how long one request may take; the limit of the http-client provider when missing or `0`. */
-  @Field('leyyo.core.Integer | undefined') timeoutMs: number | undefined;
+  @Field('leyyo.core.Integer | undefined')
+  timeoutMs: number | undefined;
   /**
    * `WIDECOLUMN_HBASE_MAX_SCAN_ROWS`: the most rows one scan reads (a larger `limit` is lowered
    * to it); 100 000 when missing, no limit with `0`.
    */
-  @Field('leyyo.core.Integer | undefined') maxScanRows: number | undefined;
+  @Field('leyyo.core.Integer | undefined')
+  maxScanRows: number | undefined;
   /**
    * `WIDECOLUMN_HBASE_EAGER`: the connection opens at start; off when missing (it opens on its first
    * call). `WIDECOLUMN_EAGER` wins over it.
    */
-  @Field('boolean | undefined') eager: boolean | undefined;
+  @Field('boolean | undefined')
+  eager: boolean | undefined;
 }

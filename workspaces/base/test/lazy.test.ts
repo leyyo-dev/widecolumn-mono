@@ -32,8 +32,10 @@ afterEach(async () => {
 
 @Config('widecolumn.test.LazyFakeConfig', { prefix: 'WIDECOLUMN_LAZY_FAKE', onDemand: true })
 class LazyFakeConfig implements WidecolumnOptions {
-  @Field('leyyo.core.Integer | undefined') timeoutMs: number | undefined;
-  @Field('boolean | undefined') eager: boolean | undefined;
+  @Field('leyyo.core.Integer | undefined')
+  timeoutMs: number | undefined;
+  @Field('boolean | undefined')
+  eager: boolean | undefined;
 }
 
 /** The fake driver with a config class, `WIDECOLUMN_LAZY_FAKE_*`, like a real driver. */

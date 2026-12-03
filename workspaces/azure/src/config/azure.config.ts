@@ -65,27 +65,38 @@ export class WidecolumnAzureConfig
   implements WidecolumnAzureConf
 {
   /** `WIDECOLUMN_AZURE_CONNECTION_STRING`: the connection string of the account. */
-  @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() connectionString:
-    string | undefined;
+  @Field('leyyo.core.PlainText | undefined')
+  @Secret()
+  @Sealed()
+  connectionString: string | undefined;
   /** `WIDECOLUMN_AZURE_URL`: the table endpoint, instead of a connection string. */
-  @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() url: string | undefined;
+  @Field('leyyo.core.PlainText | undefined')
+  @Secret()
+  @Sealed()
+  url: string | undefined;
   /** `WIDECOLUMN_AZURE_INSECURE_REASON`: the exception from the transport policy, with its reason. */
-  @Field(TransportInsecureConfig) @Sealed() insecure!: TransportInsecureConfig;
+  @Field(TransportInsecureConfig)
+  @Sealed()
+  insecure!: TransportInsecureConfig;
   /** `WIDECOLUMN_AZURE_TIMEOUT_MS`: how long one operation may take; 5 minutes when missing, no limit with `0`. */
-  @Field('leyyo.core.Integer | undefined') timeoutMs: number | undefined;
+  @Field('leyyo.core.Integer | undefined')
+  timeoutMs: number | undefined;
   /**
    * `WIDECOLUMN_AZURE_MAX_SCAN_ROWS`: the most rows one scan reads (a larger `limit` is lowered
    * to it); 100 000 when missing, no limit with `0`.
    */
-  @Field('leyyo.core.Integer | undefined') maxScanRows: number | undefined;
+  @Field('leyyo.core.Integer | undefined')
+  maxScanRows: number | undefined;
   /**
    * `WIDECOLUMN_AZURE_MAX_TABLES`: the most table clients kept, one per table used; the least
    * recently used is dropped first; 1000 when missing, no limit with `0`.
    */
-  @Field('leyyo.core.Integer | undefined') maxTables: number | undefined;
+  @Field('leyyo.core.Integer | undefined')
+  maxTables: number | undefined;
   /**
    * `WIDECOLUMN_AZURE_EAGER`: the connection opens at start; off when missing (it opens on its first
    * call). `WIDECOLUMN_EAGER` wins over it.
    */
-  @Field('boolean | undefined') eager: boolean | undefined;
+  @Field('boolean | undefined')
+  eager: boolean | undefined;
 }

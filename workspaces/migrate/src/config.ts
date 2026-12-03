@@ -13,7 +13,8 @@ export class WidecolumnMigrateConfig {
    * `WIDECOLUMN_MIGRATE_ON_START` (`leyyo start --migrate`): applies the pending migrations of every
    * attached wide column connection at bootstrap, once it is open and before anything serves.
    */
-  @Field('boolean') onStart = false;
+  @Field('boolean')
+  onStart = false;
 }
 
 /** Whether the seeds of the wide column databases run at start, `WIDECOLUMN_SEED_*`. */
@@ -24,5 +25,6 @@ export class WidecolumnSeedConfig {
    * every attached wide column connection at the end of bootstrap, after the migrations, before
    * anything serves.
    */
-  @Field('boolean') onStart = false;
+  @Field('boolean')
+  onStart = false;
 }

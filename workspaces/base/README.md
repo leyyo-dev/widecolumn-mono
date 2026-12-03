@@ -42,7 +42,8 @@ WidecolumnBigtable.create('profiles') // `main` without a name
 
 @Injectable()
 class ProfileService {
-  @InjectWidecolumn('profiles') accessor db!: WidecolumnBase;
+  @InjectWidecolumn('profiles')
+  accessor db!: WidecolumnBase;
 
   async rename(userId: string, name: string): Promise<void> {
     await this.db.put('users', userId, { profile: { name } });
