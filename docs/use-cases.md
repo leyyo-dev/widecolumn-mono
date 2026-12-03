@@ -197,7 +197,8 @@ is eager) and closes them at shutdown.
 WidecolumnCassandra.create('profiles').configure(WIDECOLUMN_CASSANDRA_CONFIG).attach();
 
 class ProfileService {
-  @InjectWidecolumn(WidecolumnCassandra, 'profiles') accessor db!: WidecolumnCassandra;
+  @InjectWidecolumn(WidecolumnCassandra, 'profiles')
+  accessor db!: WidecolumnCassandra;
 }
 ```
 

@@ -120,7 +120,8 @@ widecolumns.get(WidecolumnCassandra, 'profiles'); // typed `native` and `execute
 
 @Injectable()
 class ProfileService {
-  @InjectWidecolumn('profiles') accessor db!: WidecolumnBase;
+  @InjectWidecolumn('profiles')
+  accessor db!: WidecolumnBase;
 }
 ```
 
