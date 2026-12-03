@@ -61,7 +61,8 @@ options. A config is on demand: importing a driver makes no key required. The sh
 defaults (`WIDECOLUMN_LIMIT_DEFAULTS`, `0` turns each off): `timeoutMs` 5 minutes per operation
 (Cassandra and HBase keep their library's own bound when it is missing) and `maxScanRows` 100 000,
 the most rows one scan reads: a larger `limit` is lowered to it (`g:pag.2.7`), with a warning
-logged once per connection. A connection that fails to close at shutdown is logged as a warning.
+logged once per connection (widecolumn-t84, widecolumn-t85). A connection that fails to close at
+shutdown is logged as a warning.
 
 | Member                                                     | What it does                                                                                        |
 | ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
@@ -96,12 +97,13 @@ widecolumns.hook(httpHookTransport(client), { digestKey: { id: 'k1', secret } })
   the driver class, how `.configure(...)` was given (and the config's FQN, prefix and key sources),
   the resolved options in `fields`, `omitted`, `hasNative` and `openedAt`. A `@Secret()` field of
   the driver's config goes out as an HMAC-SHA256 digest with the `digestKey`, never in clear;
-  without a key it is left out and named in `omitted`, as objects only code gives are.
+  without a key it is left out and named in `omitted`, as objects only code gives are
+  (widecolumn-t109, widecolumn-t110).
 - `closed` (channel `widecolumn.closed`), after it closed: `area`, `tech`, `name`, `closedAt` and
   `openMs`.
-- Hooks run after the work, never awaited by it; a failing hook is logged and dropped. Nothing is
-  built while no hook is attached. Only the application attaches (`attachGuard`). Memory
-  connections report too.
+- Hooks run after the work, never awaited by it; a failing hook is logged and dropped
+  (widecolumn-t156, test-t32). Nothing is built while no hook is attached. Only the application
+  attaches (`attachGuard`). Memory connections report too.
 
 A hook is attached at three levels (section 1.1 of `docs/hooks.md` in leyyo/common-mono):
 
@@ -171,11 +173,12 @@ is loaded for a connection that reads its config.
   follows the runtime, not the deployment.
 - Every driver runs `process` only today, `WidecolumnMemory` included. `request` on one is the
   developer error `leyyo.widecolumn.unsupported-scope`, never ignored: at `.attach()` for options in
-  code, or at start when a driver turns the values of its config into options that ask for it. A
-  driver that runs per request adds `request` to its `connectionScopes`.
+  code, or at start when a driver turns the values of its config into options that ask for it
+  (widecolumn-t139). A driver that runs per request adds `request` to its `connectionScopes`.
 - A request connection never opens at start: `eager: true` with it is the developer error
   `leyyo.widecolumn.eager-request` at `.attach()`, and so is `WIDECOLUMN_EAGER=true` at start; the
-  default eagerness of a driver (the memory database's) is ignored under `request`.
+  default eagerness of a driver (the memory database's) is ignored under `request`
+  (widecolumn-t140).
 
 ## Optional connections
 
@@ -206,11 +209,13 @@ through `metricFactory` of `@leyyo/core`, creating its metrics at their first us
 
 `op` is `connect`, `create-table`, `drop-table`, `find`, `put`, `delete`, `scan` or `ping` (the
 health check); `result` is `ok`, `not-found` (a `find` without a row) or `error`. They are measured
-in the base, so every driver has them. The labels never hold a table, a key or a value.
+in the base, so every driver has them. The labels never hold a table, a key or a value
+(widecolumn-t94).
 
 The package never depends on `@leyyo/app-infra`: when the application imports it, it plugs
 itself into these contracts, runs the checks and serves the metrics; without it nothing is checked
-or measured. A test plugs the recorder of `testTool.infra()` (`@leyyo/core/testing`) instead.
+or measured (widecolumn-t157, test-t41). A test plugs the recorder of `testTool.infra()`
+(`@leyyo/core/testing`) instead.
 
 ## Testing without a server
 
@@ -253,8 +258,9 @@ The error classes the package defines.
 
 `putIf` and `deleteIf` take a check of one cell, `{ column: 'family:qualifier', value }`, its value
 now or `undefined` when it must be missing, and write or delete only while it holds, atomically on
-every database: two processes that read the same value never both write. They are for locks,
-leases and first values across processes (the lease of `@leyyo/widecolumn-migrate`).
+every database: two processes that read the same value never both write (widecolumn-t56,
+widecolumn-t59). They are for locks, leases and first values across processes (the lease of
+`@leyyo/widecolumn-migrate`).
 
 ```ts
 const isMine = await db.putIf(

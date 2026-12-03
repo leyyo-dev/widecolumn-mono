@@ -44,9 +44,9 @@ Applications import the library from `@leyyo/widecolumn-bigtable/sdk` (`bigtable
 install it themselves.
 
 The library is loaded when a connection opens, never when the driver is imported: importing
-`@leyyo/widecolumn-bigtable` loads no `@google-cloud/bigtable`. It is re-exported from the `/sdk`
-entry only; an application that imported `bigtable` from `@leyyo/widecolumn-bigtable` changes the
-import (breaking):
+`@leyyo/widecolumn-bigtable` loads no `@google-cloud/bigtable` (widecolumn-t154). It is
+re-exported from the `/sdk` entry only; an application that imported `bigtable` from
+`@leyyo/widecolumn-bigtable` changes the import (breaking):
 
 ```ts
 import { bigtable } from '@leyyo/widecolumn-bigtable/sdk'; // was: import { bigtable } from '@leyyo/widecolumn-bigtable'

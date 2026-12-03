@@ -41,9 +41,9 @@ Cosmos DB for Table too. Applications import the library from `@leyyo/widecolumn
 never install it themselves.
 
 The library is loaded when a connection opens, never when the driver is imported: importing
-`@leyyo/widecolumn-azure` loads no `@azure/data-tables`. It is re-exported from the `/sdk` entry
-only; an application that imported `azureTables` from `@leyyo/widecolumn-azure` changes the import
-(breaking):
+`@leyyo/widecolumn-azure` loads no `@azure/data-tables` (widecolumn-t153). It is re-exported from
+the `/sdk` entry only; an application that imported `azureTables` from `@leyyo/widecolumn-azure`
+changes the import (breaking):
 
 ```ts
 import { azureTables } from '@leyyo/widecolumn-azure/sdk'; // was: import { azureTables } from '@leyyo/widecolumn-azure'

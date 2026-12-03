@@ -43,8 +43,8 @@ DataStax Astra too. Applications import the library from `@leyyo/widecolumn-cass
 (`cassandra`) and never install it themselves.
 
 The library is loaded when a connection opens, never when the driver is imported: importing
-`@leyyo/widecolumn-cassandra` loads no cassandra-driver. It is re-exported from the `/sdk` entry
-only; an application that imported `cassandra` from `@leyyo/widecolumn-cassandra` changes the import
+`@leyyo/widecolumn-cassandra` loads no cassandra-driver (widecolumn-t155). It is re-exported from
+the `/sdk` entry only; an application that imported `cassandra` from `@leyyo/widecolumn-cassandra` changes the import
 (breaking):
 
 ```ts
@@ -75,8 +75,8 @@ await profiles.execute('SELECT * FROM orders WHERE customer_id = ?', [customerId
 The row methods keep their tables in one shape, a wide row per key:
 `(key text, family text, qualifier text, value blob, PRIMARY KEY ((key), family, qualifier))`.
 A row is one partition, so a `put` is atomic. A `find` reads the whole partition page by page
-(5000 cells a page, following the driver's `pageState`), so a wide row is never cut off. Rows are
-spread by a hash of their key, so `scan` is refused (`hasScan` is `false`), and families are not
+(5000 cells a page, following the driver's `pageState`), so a wide row is never cut off
+(widecolumn-t112). Rows are spread by a hash of their key, so `scan` is refused (`hasScan` is `false`), and families are not
 checked. The application's own tables are
 reached with `execute(cql, params?)`, prepared, with `?` and an array or `:name` and an object;
 it is measured (`op` `execute`) and tells an optional connection its state like the row methods;

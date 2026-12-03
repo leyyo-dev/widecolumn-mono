@@ -1,5 +1,7 @@
 import { afterEach, describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
 import { config, testResets } from '@leyyo/core';
 import { testTool } from '@leyyo/core/testing';
 import { widecolumnMetrics, widecolumns } from '@leyyo/widecolumn';
@@ -48,5 +50,32 @@ describe('metrics', () => {
     assert.ok(!values.some((v) => v.includes('user-4')));
     assert.ok(!values.some((v) => v.includes('Ada')));
     await db.close();
+  });
+});
+
+describe('no dependency on app-infra', () => {
+  test('[widecolumn-t157] the package never depends on @leyyo/app-infra: not in package.json, not imported by its code', () => {
+    const root = path.join(import.meta.dirname, '..');
+    const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')) as Record<
+      string,
+      unknown
+    >;
+    for (const section of [
+      'dependencies',
+      'devDependencies',
+      'peerDependencies',
+      'optionalDependencies',
+    ]) {
+      const deps = (pkg[section] ?? {}) as Record<string, string>;
+      assert.equal('@leyyo/app-infra' in deps, false, section);
+    }
+    const sources = fs
+      .readdirSync(path.join(root, 'src'), { recursive: true, encoding: 'utf8' })
+      .filter((f) => f.endsWith('.ts'));
+    assert.ok(sources.length > 0);
+    for (const file of sources) {
+      const text = fs.readFileSync(path.join(root, 'src', file), 'utf8');
+      assert.equal(/(?:from|import\()\s*'@leyyo\/app-infra/.test(text), false, file);
+    }
   });
 });
