@@ -1,0 +1,6 @@
+{
+  "leyyo.widecolumn.migrate.WidecolumnMigrateConfig": "2.0.0",
+  "leyyo.widecolumn.migrate.WidecolumnMigrateConfig.onStart": "2.0.0",
+  "leyyo.widecolumn.migrate.WidecolumnSeedConfig": "2.0.0",
+  "leyyo.widecolumn.migrate.WidecolumnSeedConfig.onStart": "2.0.0"
+}
