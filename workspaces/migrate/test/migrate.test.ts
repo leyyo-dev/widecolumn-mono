@@ -7,7 +7,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { config, connections, packageAssets, tasks, type DeveloperError } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { locks } from '@leyyo/lock';
-import { fakeLockClock, memoryLockStore } from '@leyyo/lock-testing';
+import { fakeLockClock } from '@leyyo/lock-testing';
 import { WidecolumnHost, widecolumns, type WidecolumnBase } from '@leyyo/widecolumn';
 import { WidecolumnMemory } from '@leyyo/widecolumn/testing';
 import { WidecolumnCassandra } from '@leyyo/widecolumn-cassandra';
@@ -54,7 +54,7 @@ beforeEach(() => {
   appDir = mkdtempSync(join(tmpdir(), 'leyyo-widecolumn-migrate-'));
   packageAssets.useAppDir(appDir);
   config.load({ sources: [testTool.source({ DEPLOY_ENV: 'test' }, 'env')] });
-  locks.use(memoryLockStore());
+  locks.attachMemory();
 });
 
 afterEach(async () => {
@@ -95,7 +95,7 @@ describe('migrations of a wide column connection', () => {
   test('[widecolumn-t144] the run holds migrate:<tech>/<name> of the lock store: it waits for another pod, and takes the lock of a dead one once its lease ends', async () => {
     locks.$testReset();
     const clock = fakeLockClock(1_000_000);
-    locks.use(memoryLockStore({ clock }));
+    locks.attachMemory('main', { clock });
     await memory();
     // A pod that died while it held the lock: its lease is never renewed.
     assert.notEqual(await locks.tryAcquire('migrate:memory/main', { leaseMs: 90_000 }), undefined);

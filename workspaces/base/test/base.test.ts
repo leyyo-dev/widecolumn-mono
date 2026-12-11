@@ -464,6 +464,30 @@ describe('host close', () => {
       ['A wide-column connection failed to close', broken, { database: 'one' }],
     ]);
   });
+
+  test('[widecolumn-t158] a connection that does not close in time is named in a warning; the others still close', async () => {
+    const one = FakeDatabase.create('one').configure({}).attach();
+    const two = FakeDatabase.create('two').configure({}).attach();
+    const host = new WidecolumnHost();
+    await host.connect();
+    vi.spyOn(one, 'close').mockReturnValue(new Promise<void>(() => undefined));
+    const warn = vi.fn();
+    vi.spyOn(Logger.prototype as unknown as Record<'warn', unknown>, 'warn', 'get').mockReturnValue(
+      warn,
+    );
+    try {
+      await host.close({ stage: 'shutdown', signal: new AbortController().signal, timeoutMs: 20 });
+    } finally {
+      vi.restoreAllMocks();
+    }
+    assert.equal(two.isConnected, false);
+    testMatch.same(warn.mock.calls, [
+      [
+        'A wide-column connection did not close in time',
+        { area: 'widecolumn', connection: 'one', timeoutMs: 10 },
+      ],
+    ]);
+  });
 });
 
 describe('limits out of range', () => {

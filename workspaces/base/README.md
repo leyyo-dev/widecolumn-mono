@@ -137,8 +137,9 @@ concurrent first calls share one open.
   `actual`, the two config classes.
 - A wrong secret or a server that is down shows on the first call, which fails with the mapped
   error of the open; a required connection tries to open again on its next call.
-- The health check of a connection that has not opened yet is `UP` with `connection: idle`, so
-  readiness does not wait for it.
+- The health check of an optional connection that has not opened yet is `UP` with
+  `connection: idle`, so readiness does not wait for it. A required one (the default) is opened by
+  its check, so a server that is down reads `DOWN` before the first call.
 - `.native` before the open throws the developer error `leyyo.widecolumn.not-open`: await
   `connection.connect()` first, read it after a call, or make the connection eager.
 - The memory database (`WidecolumnMemory`) opens nothing real and loads no library, so it opens at

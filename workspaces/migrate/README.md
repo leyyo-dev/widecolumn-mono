@@ -79,8 +79,8 @@ widecolumnMigrations.define({
   missing: one row, `history`, a cell per step (`migration:3`) with its name, checksum, time and
   duration.
 - **One pod.** `migrateLock` of `@leyyo/migrate` holds the run: the lock `migrate:<tech>/<name>`
-  in the lock store the application attaches, `locks.use(recordsLockStore({ store: 'main' }))` of
-  `@leyyo/lock-records` or `locks.use(cacheLockStore('main'))` of `@leyyo/lock-cache` on Redis
+  in the lock store the application attaches, `LockRecords.create().configure({ store: 'main' }).attach()` of
+  `@leyyo/lock-records` or `LockCache.create().configure({ cache: 'main' }).attach()` of `@leyyo/lock-cache` on Redis
   (2026-12-02; a lease cell of the history table before, judged by the clocks of the pods). It is judged by the
   clock of the lock store, renewed every 20 seconds (a lease lasts 60) and freed at the end.
   Another pod waits up to 5 minutes, then fails with `MigrateLockTimeoutError`; the lock of a pod
@@ -106,5 +106,5 @@ closed and opens on its first call later.
 
 ## Testing
 
-In tests the lock takes the memory store of `@leyyo/lock-testing`: `locks.use(memoryLockStore())`
+In tests the lock takes the memory store of `@leyyo/lock`: `locks.attachMemory()`
 before, `locks.$testReset()` after each test.

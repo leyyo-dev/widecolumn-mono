@@ -1,0 +1,13 @@
+{
+  "leyyo.widecolumn.WidecolumnAuthenticationError": "2.0.0",
+  "leyyo.widecolumn.WidecolumnConfig": "2.0.0",
+  "leyyo.widecolumn.WidecolumnConfig.eager": "2.0.0",
+  "leyyo.widecolumn.WidecolumnConnectionScope": "2.0.0",
+  "leyyo.widecolumn.WidecolumnConnectionScope#process": "2.0.0",
+  "leyyo.widecolumn.WidecolumnConnectionScope#request": "2.0.0",
+  "leyyo.widecolumn.WidecolumnDatabaseError": "2.0.0",
+  "leyyo.widecolumn.WidecolumnQueryError": "2.0.0",
+  "leyyo.widecolumn.WidecolumnQuotaError": "2.0.0",
+  "leyyo.widecolumn.WidecolumnTimeoutError": "2.0.0",
+  "leyyo.widecolumn.WidecolumnUnavailableError": "2.0.0"
+}

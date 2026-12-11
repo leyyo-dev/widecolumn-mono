@@ -41,7 +41,7 @@ export class WidecolumnMigrateTarget implements MigrateTarget<WidecolumnBase> {
 
   /**
    * Holds the lock of the connection while `work` runs, with the history created when it is missing.
-   * @throws {DeveloperError} when the application attached no lock store (`locks.use(...)`).
+   * @throws {DeveloperError} when the application attached no lock store (`LockRecords`, `LockCache` or `locks.attach`).
    */
   async locked<T>(work: (session: MigrateSession<WidecolumnBase>) => Promise<T>): Promise<T> {
     await this._db.createTable(WIDECOLUMN_MIGRATE_TABLE, ['step']);

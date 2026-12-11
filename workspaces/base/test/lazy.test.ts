@@ -59,10 +59,11 @@ class LazyFake extends FakeDatabase {
 }
 
 describe('connections opened on their first call', () => {
-  test('[widecolumn-t134] a connection that is not eager stays closed at start, healthy, and opens on its first call, once for concurrent ones; a wrong config still stops the start', async () => {
+  test('[widecolumn-t134] a connection that is not eager stays closed at start, healthy while optional (a required one is opened by its check), and opens on its first call, once for concurrent ones; a wrong config still stops the start', async () => {
     config.load({ sources: [testTool.source()] });
     const infra = testTool.infra();
-    const main = FakeDatabase.create().configure({}).attach();
+    const main = FakeDatabase.create().configure({}).optional().attach();
+    const needed = FakeDatabase.create('needed').configure({}).attach();
     assert.equal(main.direction, 'outbound');
     const host = new WidecolumnHost();
     await host.connect();
@@ -88,6 +89,15 @@ describe('connections opened on their first call', () => {
       assert.equal(main.clients.length, 1);
       assert.equal(main.native.calls.filter((c) => c.op === 'readRow').length, 3);
       assert.equal(connections.find('widecolumn', 'main')?.isIdle, false);
+      // A required connection left idle is opened by its check, so a server that is down reads
+      // DOWN before the first call.
+      assert.equal(needed.clients.length, 0);
+      const neededCheck = infra.checks.get('widecolumn-needed');
+      assert.ok(neededCheck !== undefined);
+      // The check resolves (UP) with what the ping gives, nothing.
+      assert.equal(await neededCheck.check(new AbortController().signal), undefined);
+      assert.equal(needed.clients.length, 1);
+      assert.equal(needed.isConnected, true);
     } finally {
       await host.close();
     }
