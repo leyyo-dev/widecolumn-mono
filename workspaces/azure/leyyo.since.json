@@ -1,0 +1,10 @@
+{
+  "leyyo.widecolumn.azure.WidecolumnAzureConfig": "2.0.0",
+  "leyyo.widecolumn.azure.WidecolumnAzureConfig.connectionString": "2.0.0",
+  "leyyo.widecolumn.azure.WidecolumnAzureConfig.eager": "2.0.0",
+  "leyyo.widecolumn.azure.WidecolumnAzureConfig.insecure": "2.0.0",
+  "leyyo.widecolumn.azure.WidecolumnAzureConfig.maxScanRows": "2.0.0",
+  "leyyo.widecolumn.azure.WidecolumnAzureConfig.maxTables": "2.0.0",
+  "leyyo.widecolumn.azure.WidecolumnAzureConfig.timeoutMs": "2.0.0",
+  "leyyo.widecolumn.azure.WidecolumnAzureConfig.url": "2.0.0"
+}

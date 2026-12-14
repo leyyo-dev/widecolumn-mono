@@ -1,0 +1,11 @@
+{
+  "leyyo.widecolumn.hbase.WidecolumnHbaseConfig": "2.0.0",
+  "leyyo.widecolumn.hbase.WidecolumnHbaseConfig.eager": "2.0.0",
+  "leyyo.widecolumn.hbase.WidecolumnHbaseConfig.insecure": "2.0.0",
+  "leyyo.widecolumn.hbase.WidecolumnHbaseConfig.maxScanRows": "2.0.0",
+  "leyyo.widecolumn.hbase.WidecolumnHbaseConfig.namespace": "2.0.0",
+  "leyyo.widecolumn.hbase.WidecolumnHbaseConfig.password": "2.0.0",
+  "leyyo.widecolumn.hbase.WidecolumnHbaseConfig.timeoutMs": "2.0.0",
+  "leyyo.widecolumn.hbase.WidecolumnHbaseConfig.url": "2.0.0",
+  "leyyo.widecolumn.hbase.WidecolumnHbaseConfig.user": "2.0.0"
+}
