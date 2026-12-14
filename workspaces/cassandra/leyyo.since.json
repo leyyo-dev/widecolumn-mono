@@ -1,0 +1,13 @@
+{
+  "leyyo.widecolumn.cassandra.WidecolumnCassandraConfig": "2.0.0",
+  "leyyo.widecolumn.cassandra.WidecolumnCassandraConfig.contactPoints": "2.0.0",
+  "leyyo.widecolumn.cassandra.WidecolumnCassandraConfig.eager": "2.0.0",
+  "leyyo.widecolumn.cassandra.WidecolumnCassandraConfig.executeMaxRows": "2.0.0",
+  "leyyo.widecolumn.cassandra.WidecolumnCassandraConfig.insecure": "2.0.0",
+  "leyyo.widecolumn.cassandra.WidecolumnCassandraConfig.keyspace": "2.0.0",
+  "leyyo.widecolumn.cassandra.WidecolumnCassandraConfig.localDataCenter": "2.0.0",
+  "leyyo.widecolumn.cassandra.WidecolumnCassandraConfig.password": "2.0.0",
+  "leyyo.widecolumn.cassandra.WidecolumnCassandraConfig.ssl": "2.0.0",
+  "leyyo.widecolumn.cassandra.WidecolumnCassandraConfig.timeoutMs": "2.0.0",
+  "leyyo.widecolumn.cassandra.WidecolumnCassandraConfig.user": "2.0.0"
+}

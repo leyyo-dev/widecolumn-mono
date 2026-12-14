@@ -1,0 +1,11 @@
+{
+  "leyyo.widecolumn.bigtable.WidecolumnBigtableConfig": "2.0.0",
+  "leyyo.widecolumn.bigtable.WidecolumnBigtableConfig.apiEndpoint": "2.0.0",
+  "leyyo.widecolumn.bigtable.WidecolumnBigtableConfig.apiEndpoint#BIGTABLE_EMULATOR_HOST": "2.0.0",
+  "leyyo.widecolumn.bigtable.WidecolumnBigtableConfig.appProfileId": "2.0.0",
+  "leyyo.widecolumn.bigtable.WidecolumnBigtableConfig.eager": "2.0.0",
+  "leyyo.widecolumn.bigtable.WidecolumnBigtableConfig.insecure": "2.0.0",
+  "leyyo.widecolumn.bigtable.WidecolumnBigtableConfig.instanceId": "2.0.0",
+  "leyyo.widecolumn.bigtable.WidecolumnBigtableConfig.maxScanRows": "2.0.0",
+  "leyyo.widecolumn.bigtable.WidecolumnBigtableConfig.timeoutMs": "2.0.0"
+}
