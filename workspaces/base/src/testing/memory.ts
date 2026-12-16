@@ -251,7 +251,7 @@ export class WidecolumnMemory extends WidecolumnBase<MemoryWidecolumnStore> {
   ): MemoryWidecolumnTable {
     const found = native.get(table);
     if (found === undefined) {
-      throw new WidecolumnQueryError({ database: this.name, op, table });
+      throw new WidecolumnQueryError({ connection: this.name, driver: this.tech, op, table });
     }
     return found;
   }
@@ -264,7 +264,12 @@ export class WidecolumnMemory extends WidecolumnBase<MemoryWidecolumnStore> {
   ): void {
     const unknown = families.find((f) => !found.families.has(f));
     if (unknown !== undefined) {
-      throw new WidecolumnQueryError({ database: this.name, op, family: unknown });
+      throw new WidecolumnQueryError({
+        connection: this.name,
+        driver: this.tech,
+        op,
+        family: unknown,
+      });
     }
   }
 

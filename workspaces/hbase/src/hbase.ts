@@ -253,7 +253,8 @@ export class WidecolumnHbase extends WidecolumnBase<
           'leyyo.widecolumn.invalid-check',
           'HBase checks a missing cell only when putIf writes that cell',
           {
-            database: this.name,
+            connection: this.name,
+            driver: this.tech,
             column: `${family}:${qualifier}`,
             hint: "The check-and-put of the HBase REST server needs the checked cell among the cells it writes; a cell that must be missing can't be written back unchanged.",
             fix: "putIf(table, key, { column: 'lease:state', value: undefined }, { lease: { state: 'pod-1' } }) writes the cell it checks.",

@@ -418,7 +418,7 @@ describe('execute pages', () => {
     await capped.connect();
     const error = await testTool.rejectionOf(capped.execute('SELECT id FROM orders'));
     assert.ok(error instanceof WidecolumnQueryError);
-    testMatch.like(error.params, { database: 'capped', op: 'execute', max: 6000 });
+    testMatch.like(error.params, { connection: 'capped', op: 'execute', max: 6000 });
     // It stops at the page that went over the limit.
     testMatch.same(asked, [undefined, '5000']);
     await capped.close();

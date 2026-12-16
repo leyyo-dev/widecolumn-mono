@@ -6,6 +6,6 @@ import { FQN } from '../namespace.ts';
  * not take, a wrong CQL statement.
  */
 @ErrorDef(FQN, {
-  message: 'Wide-column database {{database}} could not run the operation ({{op}})',
+  message: 'Wide-column database {{connection}} could not run the operation ({{op}})',
 })
 export class WidecolumnQueryError extends BaseError {}

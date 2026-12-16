@@ -399,8 +399,8 @@ export abstract class WidecolumnBase<
       'leyyo.widecolumn.unsupported-scope',
       `${driver} (${this.name}) does not run with the connection scope ${scope}`,
       {
-        database: this.name,
-        driver,
+        connection: this.name,
+        driver: this.tech,
         scope,
         scopes: [...this.connectionScopes],
         hint: 'A client per request is for runtimes that forbid reusing a socket across requests (Cloudflare Workers); the drivers of Node.js open one client for the process.',
@@ -440,8 +440,8 @@ export abstract class WidecolumnBase<
       'leyyo.widecolumn.eager-request',
       `${driver} (${this.name}) opens a client per request and cannot open at start (${given})`,
       {
-        database: this.name,
-        driver,
+        connection: this.name,
+        driver: this.tech,
         given,
         hint: 'With connectionScope request the client opens for each request and closes after it; at start there is no request, so the connection cannot be eager.',
         fix: `Leave eager out of the options of the "${this.name}" connection (or set it false) and unset WIDECOLUMN_EAGER and WIDECOLUMN_<DRIVER>_EAGER, or use connectionScope process.`,
@@ -467,7 +467,8 @@ export abstract class WidecolumnBase<
       'leyyo.widecolumn.invalid-option',
       'A limit of a wide-column connection is a whole number from 0 to its maximum',
       {
-        database: this.name,
+        connection: this.name,
+        driver: this.tech,
         field,
         value,
         max,
@@ -538,7 +539,8 @@ export abstract class WidecolumnBase<
         'leyyo.widecolumn.not-open',
         'The native client exists once the connection is open',
         {
-          database: this.name,
+          connection: this.name,
+          driver: this.tech,
           hint: 'A connection opens at bootstrap when it is eager (the memory database by default), else on its first call (find, put, scan, ...); it closes at shutdown. Before it opens and after it closes, there is no native client.',
           fix: `Read native after a call of the connection, or await connection.connect() first: widecolumns.get(${this.constructor.name}, '${this.name}').native.\nOr open it at bootstrap: .configure({ ..., eager: true }), WIDECOLUMN_{DRIVER}_EAGER=true or WIDECOLUMN_EAGER=true.`,
         },
@@ -680,7 +682,8 @@ export abstract class WidecolumnBase<
         'leyyo.widecolumn.invalid-family',
         'A wide-column table needs at least one column family',
         {
-          database: this.name,
+          connection: this.name,
+          driver: this.tech,
           table,
           hint: 'Every cell lives in a column family (family:qualifier); a table without families could hold no cell.',
           fix: `Name the families the table's cells use: createTable('${table}', ['profile', 'settings']).`,
@@ -805,7 +808,8 @@ export abstract class WidecolumnBase<
         'leyyo.widecolumn.too-many-keys',
         `findMany reads at most ${String(MAX_FIND_MANY_KEYS)} keys, not ${String(unique.length)}`,
         {
-          database: this.name,
+          connection: this.name,
+          driver: this.tech,
           count: unique.length,
           max: MAX_FIND_MANY_KEYS,
           hint: 'One call answers every row at once in memory; a longer list belongs to a scan by key range or to several calls.',
@@ -888,7 +892,8 @@ export abstract class WidecolumnBase<
         'leyyo.widecolumn.too-many-keys',
         `putMany writes at most ${String(MAX_PUT_MANY_ROWS)} rows, not ${String(rows.length)}`,
         {
-          database: this.name,
+          connection: this.name,
+          driver: this.tech,
           count: rows.length,
           max: MAX_PUT_MANY_ROWS,
           hint: 'One call sends every row at once; the databases cap the mutations of one request.',
@@ -904,7 +909,8 @@ export abstract class WidecolumnBase<
           'leyyo.widecolumn.duplicate-key',
           `putMany got the key ${row.key} twice`,
           {
-            database: this.name,
+            connection: this.name,
+            driver: this.tech,
             key: row.key,
             hint: 'The rows of one putMany may be written in any order, so two writes of one key have no defined winner.',
             fix: 'Merge the cells of the key into one row before the call.',
@@ -1052,7 +1058,8 @@ export abstract class WidecolumnBase<
   /** The developer error of a wrong check. */
   private _invalidCheck(message: string, column: string): DeveloperError {
     return new DeveloperError('leyyo.widecolumn.invalid-check', message, {
-      database: this.name,
+      connection: this.name,
+      driver: this.tech,
       column,
       hint: 'A conditional write names one cell (family:qualifier) and the value it must hold, or undefined when it must be missing; putIf writes cells (the cell of a missing check among them), deleteIf checks a cell that holds a value.',
       fix: "putIf(table, key, { column: 'lease:state', value: undefined }, { lease: { state: 'pod-1' } }) takes a missing lease; deleteIf(table, key, { column: 'lease:state', value: 'pod-1' }) gives it up.",
@@ -1172,8 +1179,8 @@ export abstract class WidecolumnBase<
         'leyyo.widecolumn.no-scan',
         'This wide-column database keeps no key order; read rows by key or through native',
         {
-          database: this.name,
-          tech: this.tech,
+          connection: this.name,
+          driver: this.tech,
           hint: 'scan(...) reads rows in key order; this database spreads its rows by a hash of the key (hasScan is false), so a prefix or a key range cannot be read in order.',
           fix: `Read the rows you know by key: find(table, key).\nOr query the library's client after bootstrap: widecolumns.get(${this.constructor.name}, '${this.name}').native; or keep the table on a driver with key order (Bigtable, HBase).`,
         },
@@ -1227,11 +1234,11 @@ export abstract class WidecolumnBase<
     }
     const cls = this.errorClassOf(e);
     if (cls !== undefined) {
-      return cls.from(e, { database: this.name, op });
+      return cls.from(e, { connection: this.name, driver: this.tech, op });
     }
     return e instanceof BaseError
       ? e
-      : WidecolumnDatabaseError.from(e, { database: this.name, op });
+      : WidecolumnDatabaseError.from(e, { connection: this.name, driver: this.tech, op });
   }
 
   /**
@@ -1359,7 +1366,7 @@ export abstract class WidecolumnBase<
    */
   protected getOpenNative(op: string): N {
     if (this._native === undefined) {
-      throw new WidecolumnUnavailableError({ database: this.name, op });
+      throw new WidecolumnUnavailableError({ connection: this.name, driver: this.tech, op });
     }
     return this._native;
   }
@@ -1437,7 +1444,8 @@ export abstract class WidecolumnBase<
           'leyyo.widecolumn.invalid-column',
           'A column is a family (`profile`) or a family and a qualifier (`profile:name`)',
           {
-            database: this.name,
+            connection: this.name,
+            driver: this.tech,
             column,
             hint: 'A column names a whole family, or one cell of it after a colon; neither part may be empty.',
             fix: "Write the columns as family or family:qualifier: { columns: ['profile', 'settings:theme'] }; never ':name' or 'profile:'.",
@@ -1459,7 +1467,8 @@ export abstract class WidecolumnBase<
         'leyyo.widecolumn.invalid-range',
         'A scan takes after or start, not both',
         {
-          database: this.name,
+          connection: this.name,
+          driver: this.tech,
           hint: 'after is where the next page starts (the last key of the page before, excluded); start is the first key of the whole range.',
           fix: 'Read the first page with start, the next ones with after: scan(table, { after: last.key, end, limit }).',
         },
@@ -1470,7 +1479,8 @@ export abstract class WidecolumnBase<
         'leyyo.widecolumn.invalid-range',
         'A scan takes a prefix or a range of keys, not both',
         {
-          database: this.name,
+          connection: this.name,
+          driver: this.tech,
           hint: 'A prefix already is a range of keys; with start or end too, the scan would have two ranges.',
           fix: 'Pass one of them: scan(table, { prefix }) for the keys that start with it, or scan(table, { start, end }) for start <= key < end.',
         },
@@ -1481,7 +1491,8 @@ export abstract class WidecolumnBase<
         'leyyo.widecolumn.invalid-range',
         'The start of a scan comes before its end',
         {
-          database: this.name,
+          connection: this.name,
+          driver: this.tech,
           start,
           end,
           hint: 'A scan reads the keys from start (included) to end (excluded) in key order; a start at or after the end reads nothing.',
@@ -1494,7 +1505,8 @@ export abstract class WidecolumnBase<
         'leyyo.widecolumn.invalid-limit',
         'The limit of a scan is a positive integer',
         {
-          database: this.name,
+          connection: this.name,
+          driver: this.tech,
           limit,
           hint: 'The limit is the most rows one scan returns; it needs a whole number of at least 1 (100 when missing).',
           fix: 'Pass a positive integer: scan(table, { prefix, limit: 100 }), or leave limit out for the default.',
@@ -1535,7 +1547,8 @@ export abstract class WidecolumnBase<
   private _checkTable(table: string): void {
     if (table === '') {
       throw new DeveloperError('leyyo.widecolumn.invalid-table', 'A table needs a name', {
-        database: this.name,
+        connection: this.name,
+        driver: this.tech,
         hint: 'Every row method works on one table, named in its first argument.',
         fix: "Pass the table's name: put('users', key, cells), find('users', key); create it once with createTable('users', ['profile']).",
       });
@@ -1546,7 +1559,8 @@ export abstract class WidecolumnBase<
   private _checkKey(key: string): void {
     if (key === '') {
       throw new DeveloperError('leyyo.widecolumn.invalid-key', 'A row key is not empty', {
-        database: this.name,
+        connection: this.name,
+        driver: this.tech,
         hint: 'A row is found by its key; the databases refuse an empty one, or keep it as a row no one can address.',
         fix: 'Check the key before the call and pass a non-empty one, e.g. the id of the record: put(table, userId, cells).',
       });
@@ -1560,7 +1574,8 @@ export abstract class WidecolumnBase<
         'leyyo.widecolumn.invalid-family',
         'A column family has a name without `:`',
         {
-          database: this.name,
+          connection: this.name,
+          driver: this.tech,
           family,
           hint: 'A column is written family:qualifier, so a family name with a colon, or an empty one, could not be told apart from a column.',
           fix: "Name families with plain words: createTable(table, ['profile']), put(table, key, { profile: { name } }); the qualifier goes into the inner object.",
@@ -1573,7 +1588,8 @@ export abstract class WidecolumnBase<
   private _checkQualifier(qualifier: string): void {
     if (qualifier === '') {
       throw new DeveloperError('leyyo.widecolumn.invalid-qualifier', 'A qualifier is not empty', {
-        database: this.name,
+        connection: this.name,
+        driver: this.tech,
         hint: 'A cell is addressed by its family and its qualifier; an empty qualifier names no cell.',
         fix: 'Give every cell a qualifier as the key of the inner object: put(table, key, { profile: { name: value } }).',
       });

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.27 (2026-12-16)
+
+Errors about a connection carry connection, driver and op (dsr.10.4)
+
 ## 2.0.26 (2026-12-16)
 
 Raise the floor on @leyyo/widecolumn 2.0.32 (findMany, readRows)

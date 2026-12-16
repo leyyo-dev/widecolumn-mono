@@ -75,7 +75,7 @@ describe('host', () => {
     const error = await testTool.rejectionOf(new WidecolumnHost().connect());
     assert.ok(error instanceof WidecolumnDatabaseError);
     testMatch.like(error.params, {
-      database: 'broken',
+      connection: 'broken',
       op: 'connect',
     });
   });
@@ -293,7 +293,7 @@ describe('errors', () => {
     const error = await testTool.rejectionOf(db.put('t', 'k', { f: { q: 'v' } }));
     assert.ok(error instanceof WidecolumnQuotaError);
     testMatch.like(error.params, {
-      database: 'main',
+      connection: 'main',
       op: 'put',
     });
     assert.ok(error.$causes.includes(original));
@@ -321,14 +321,14 @@ describe('errors', () => {
     const db = FakeDatabase.create().configure({}).attach();
     assert.ok(db.mapError(fakeLibraryError('other')) instanceof WidecolumnDatabaseError);
     assert.equal(db.mapError(fakeLibraryError('other')).params['op'], 'native');
-    const own = new WidecolumnUnavailableError({ database: 'x', op: 'y' });
+    const own = new WidecolumnUnavailableError({ connection: 'x', op: 'y' });
     assert.equal(db.mapError(own), own);
     const developer = new DeveloperError('x.y', 'z');
     assert.equal(db.mapError(developer), developer);
   });
 
   test('[widecolumn-t80] throttling of the database is a 429, never a 504 or a 503 (2026-11-15)', () => {
-    const error = new WidecolumnQuotaError({ database: 'x', op: 'y' });
+    const error = new WidecolumnQuotaError({ connection: 'x', op: 'y' });
     assert.ok(error instanceof TooManyRequestsError);
     assert.equal(error.params['$status'], 429);
     assert.ok(!(error instanceof GatewayTimeoutError));
@@ -448,7 +448,7 @@ describe('host close', () => {
     const two = FakeDatabase.create('two').configure({}).attach();
     const host = new WidecolumnHost();
     await host.connect();
-    const broken = new WidecolumnDatabaseError({ database: 'one', op: 'close' });
+    const broken = new WidecolumnDatabaseError({ connection: 'one', op: 'close' });
     vi.spyOn(one, 'close').mockRejectedValue(broken);
     const warn = vi.fn();
     vi.spyOn(Logger.prototype as unknown as Record<'warn', unknown>, 'warn', 'get').mockReturnValue(

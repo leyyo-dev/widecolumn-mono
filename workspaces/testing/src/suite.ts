@@ -368,7 +368,8 @@ export function widecolumnSuite(_file: number, target: WidecolumnSuiteTarget): v
       );
       assert.ok(error instanceof WidecolumnQueryError);
       testMatch.like(error.params, {
-        database: db.name,
+        connection: db.name,
+        driver: db.tech,
         op: 'find',
       });
     });

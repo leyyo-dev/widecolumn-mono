@@ -250,14 +250,14 @@ against the memory database on every test run.
 
 The error classes the package defines.
 
-| Error                           | Extends                   | Message                                                                               |
-| ------------------------------- | ------------------------- | ------------------------------------------------------------------------------------- |
-| `WidecolumnAuthenticationError` | `BaseError`               | Wide-column database {{database}} refused the credentials or a right ({{op}})         |
-| `WidecolumnDatabaseError`       | `BaseError`               | Wide-column database {{database}} failed ({{op}})                                     |
-| `WidecolumnQueryError`          | `BaseError`               | Wide-column database {{database}} could not run the operation ({{op}})                |
-| `WidecolumnQuotaError`          | `TooManyRequestsError`    | Wide-column database {{database}} refused the operation: a limit was reached ({{op}}) |
-| `WidecolumnTimeoutError`        | `GatewayTimeoutError`     | Wide-column database {{database}} did not finish the operation in time ({{op}})       |
-| `WidecolumnUnavailableError`    | `ServiceUnavailableError` | Wide-column database {{database}} is unavailable ({{op}})                             |
+| Error                           | Extends                   | Message                                                                                 |
+| ------------------------------- | ------------------------- | --------------------------------------------------------------------------------------- |
+| `WidecolumnAuthenticationError` | `BaseError`               | Wide-column database {{connection}} refused the credentials or a right ({{op}})         |
+| `WidecolumnDatabaseError`       | `BaseError`               | Wide-column database {{connection}} failed ({{op}})                                     |
+| `WidecolumnQueryError`          | `BaseError`               | Wide-column database {{connection}} could not run the operation ({{op}})                |
+| `WidecolumnQuotaError`          | `TooManyRequestsError`    | Wide-column database {{connection}} refused the operation: a limit was reached ({{op}}) |
+| `WidecolumnTimeoutError`        | `GatewayTimeoutError`     | Wide-column database {{connection}} did not finish the operation in time ({{op}})       |
+| `WidecolumnUnavailableError`    | `ServiceUnavailableError` | Wide-column database {{connection}} is unavailable ({{op}})                             |
 
 ## Conditional writes
 

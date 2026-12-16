@@ -103,7 +103,7 @@ export class WidecolumnMigrateTarget implements MigrateTarget<WidecolumnBase> {
         'leyyo.widecolumn.migrate.no-cql',
         `${this.tech}/${this.name} runs no CQL: ${step.origin}`,
         {
-          tech: this.tech,
+          driver: this.tech,
           connection: this.name,
           origin: step.origin,
           hint: 'CQL files are steps of Cassandra (and ScyllaDB) connections only.',

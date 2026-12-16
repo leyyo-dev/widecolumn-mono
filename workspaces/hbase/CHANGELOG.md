@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.21 (2026-12-16)
+
+Errors about a connection carry connection, driver and op (dsr.10.4)
+
 ## 2.0.20 (2026-12-16)
 
 Scans page by page (after) and as a stream (widecolumn-5)

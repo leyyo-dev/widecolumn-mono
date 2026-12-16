@@ -6,6 +6,6 @@ import { FQN } from '../namespace.ts';
  * class that marks an optional connection down (503).
  */
 @ErrorDef(FQN, {
-  message: 'Wide-column database {{database}} is unavailable ({{op}})',
+  message: 'Wide-column database {{connection}} is unavailable ({{op}})',
 })
 export class WidecolumnUnavailableError extends ServiceUnavailableError {}

@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/widecolumn-testing",
-  "version": "2.0.8",
+  "version": "2.0.9",
   "description": "The shared tests of the widecolumn packages of the Leyyo platform, on Vitest (widecolumnSuite): a dev dependency of their tests, never of production code",
   "keywords": [
     "leyyo",

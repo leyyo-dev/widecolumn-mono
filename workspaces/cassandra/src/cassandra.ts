@@ -249,7 +249,12 @@ export class WidecolumnCassandra extends WidecolumnBase<Client, WidecolumnCassan
             rows.push(row as R);
           }
           if (rows.length > max) {
-            throw new WidecolumnQueryError({ database: this.name, op: 'execute', max });
+            throw new WidecolumnQueryError({
+              connection: this.name,
+              driver: this.tech,
+              op: 'execute',
+              max,
+            });
           }
           // Typed as a string, but `null` after the last page.
           const next: unknown = result.pageState;
@@ -274,7 +279,8 @@ export class WidecolumnCassandra extends WidecolumnBase<Client, WidecolumnCassan
         'leyyo.widecolumn.cassandra.missing-keyspace',
         'A Cassandra connection needs the keyspace its tables live in',
         {
-          database: this.name,
+          connection: this.name,
+          driver: this.tech,
           hint: 'The tables of a connection live in one keyspace; the driver creates and reads them there and has no default.',
           fix: `Give the "${this.name}" connection a keyspace: .configure({ contactPoints, localDataCenter, keyspace: 'app' }), or set WIDECOLUMN_CASSANDRA_KEYSPACE (WIDECOLUMN_CASSANDRA_{NAME}_KEYSPACE for a name other than main) with .configure(WIDECOLUMN_CASSANDRA_CONFIG).`,
         },

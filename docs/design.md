@@ -179,7 +179,7 @@ One class per kind (`err.1.2`), in `@leyyo/widecolumn`; no class carries a code 
 | `WidecolumnQueryError`          | `BaseError`               | an unknown table or family, a wrong key, value or CQL          |
 | `WidecolumnDatabaseError`       | `BaseError`               | any other failure of the database or its library               |
 
-Params: `database` (the connection name) and `op` (`find`, `put`, `delete`, `scan`,
+Params: `connection` (the connection name), `driver` (its `tech`) and `op` (`find`, `put`, `delete`, `scan`,
 `createTable`, `dropTable`, `ping`, `connect`, `close`, `execute`). Never the values of the cells.
 
 Only `WidecolumnUnavailableError` marks an optional connection down (2026-11-14); the other

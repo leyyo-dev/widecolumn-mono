@@ -85,7 +85,12 @@ export class WidecolumnHost {
       name: database.name,
       open: () => database.connect(),
       probe: () => connections.probe(database),
-      unavailable: () => new WidecolumnUnavailableError({ database: database.name, op: 'down' }),
+      unavailable: () =>
+        new WidecolumnUnavailableError({
+          connection: database.name,
+          driver: database.tech,
+          op: 'down',
+        }),
       direction: database.direction,
       isEager: database.$leyyo.isEager(),
     };

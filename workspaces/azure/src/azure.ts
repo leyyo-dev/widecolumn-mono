@@ -583,7 +583,11 @@ export class WidecolumnAzure extends WidecolumnBase<
    */
   private _loaded(): AzureTables {
     if (this._sdk === undefined) {
-      throw new WidecolumnUnavailableError({ database: this.name, op: 'native' });
+      throw new WidecolumnUnavailableError({
+        connection: this.name,
+        driver: this.tech,
+        op: 'native',
+      });
     }
     return this._sdk;
   }
@@ -762,7 +766,8 @@ export class WidecolumnAzure extends WidecolumnBase<
         'leyyo.widecolumn.azure.missing-account',
         'An Azure Table connection needs a connection string or the URL of its account',
         {
-          database: this.name,
+          connection: this.name,
+          driver: this.tech,
           hint: 'The Table service client is made from the connection string of the account, or from its table endpoint with a credential (a SAS in the URL, an account key, a token of Microsoft Entra ID).',
           fix: `Give the "${this.name}" connection one of them: set WIDECOLUMN_AZURE_CONNECTION_STRING or WIDECOLUMN_AZURE_URL (WIDECOLUMN_AZURE_{NAME}_* for a name other than main) and .configure(WIDECOLUMN_AZURE_CONFIG); with the URL, Entra ID comes from WIDECOLUMN_AZURE_TENANT_ID, _CLIENT_ID, _CLIENT_SECRET, ... or the default chain.\nOr in code: .configure({ url, credential: new AzureNamedKeyCredential(account, key) }).`,
         },
@@ -777,7 +782,8 @@ export class WidecolumnAzure extends WidecolumnBase<
         'leyyo.widecolumn.azure.repeated-credential',
         'An Azure Table connection takes one credential',
         {
-          database: this.name,
+          connection: this.name,
+          driver: this.tech,
           hint: 'A credential object, a connection string or a SAS in the URL already signs the calls, so the Entra ID options would never be used.',
           fix: `Keep one on the "${this.name}" connection: remove the Entra ID options (WIDECOLUMN_AZURE_CLIENT_SECRET, _CLIENT_CERTIFICATE_PATH, _FEDERATED_TOKEN_FILE, _MANAGED_IDENTITY_CLIENT_ID), or the credential, the connection string or the SAS.`,
         },

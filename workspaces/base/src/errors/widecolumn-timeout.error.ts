@@ -7,6 +7,6 @@ import { FQN } from '../namespace.ts';
  * up.
  */
 @ErrorDef(FQN, {
-  message: 'Wide-column database {{database}} did not finish the operation in time ({{op}})',
+  message: 'Wide-column database {{connection}} did not finish the operation in time ({{op}})',
 })
 export class WidecolumnTimeoutError extends GatewayTimeoutError {}

@@ -8,6 +8,7 @@ import { FQN } from '../namespace.ts';
  * up.
  */
 @ErrorDef(FQN, {
-  message: 'Wide-column database {{database}} refused the operation: a limit was reached ({{op}})',
+  message:
+    'Wide-column database {{connection}} refused the operation: a limit was reached ({{op}})',
 })
 export class WidecolumnQuotaError extends TooManyRequestsError {}

@@ -4,11 +4,11 @@
     "request": "One client per request"
   },
   "leyyo.widecolumn.error": {
-    "WidecolumnUnavailableError": "Wide-column database {{database}} is unavailable ({{op}})",
-    "WidecolumnAuthenticationError": "Wide-column database {{database}} refused the credentials or a right ({{op}})",
-    "WidecolumnTimeoutError": "Wide-column database {{database}} did not finish the operation in time ({{op}})",
-    "WidecolumnQuotaError": "Wide-column database {{database}} refused the operation: a limit was reached ({{op}})",
-    "WidecolumnQueryError": "Wide-column database {{database}} could not run the operation ({{op}})",
-    "WidecolumnDatabaseError": "Wide-column database {{database}} failed ({{op}})"
+    "WidecolumnUnavailableError": "Wide-column database {{connection}} is unavailable ({{op}})",
+    "WidecolumnAuthenticationError": "Wide-column database {{connection}} refused the credentials or a right ({{op}})",
+    "WidecolumnTimeoutError": "Wide-column database {{connection}} did not finish the operation in time ({{op}})",
+    "WidecolumnQuotaError": "Wide-column database {{connection}} refused the operation: a limit was reached ({{op}})",
+    "WidecolumnQueryError": "Wide-column database {{connection}} could not run the operation ({{op}})",
+    "WidecolumnDatabaseError": "Wide-column database {{connection}} failed ({{op}})"
   }
 }

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.16 (2026-12-16)
+
+Errors about a connection carry connection, driver and op (dsr.10.4)
+
 ## 2.0.15 (2026-12-11)
 
 widecolumn: name the adapter whose close timed out
