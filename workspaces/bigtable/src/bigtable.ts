@@ -249,6 +249,22 @@ export class WidecolumnBigtable extends WidecolumnBase<Instance, WidecolumnBigta
     return row === undefined ? undefined : this._rowOf(row);
   }
 
+  protected override async readRows(
+    native: Instance,
+    table: string,
+    keys: readonly string[],
+    columns: readonly WidecolumnColumn[],
+  ): Promise<readonly WidecolumnRawRow[]> {
+    // One ReadRows call with the keys; a key without cells gives no row.
+    const [rows] = await native.table(table).getRows({
+      keys: [...keys],
+      filter: this._filterOf(columns),
+      decode: false,
+      ...this._gaxOption(),
+    });
+    return rows.map((r) => this._rowOf(r));
+  }
+
   protected async writeRow(
     native: Instance,
     table: string,

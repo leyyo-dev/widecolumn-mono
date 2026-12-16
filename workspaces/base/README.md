@@ -65,18 +65,19 @@ the most rows one scan reads: a larger `limit` is lowered to it (`g:pag.2.7`), w
 logged once per connection (widecolumn-t84, widecolumn-t85). A connection that fails to close at
 shutdown is logged as a warning.
 
-| Member                                                     | What it does                                                                                        |
-| ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `createTable(table, families)`, `dropTable(table)`         | creates a table when it is missing, drops one when it exists                                        |
-| `put(table, key, cells)`                                   | writes cells (`{ family: { qualifier: value } }`), atomic per row                                   |
-| `find(table, key, { columns?, as? })`                      | the row, or `undefined`; values as text, or bytes with `as: 'bytes'`                                |
-| `delete(table, key, columns?)`                             | the row, or its families (`profile`) and columns (`profile:name`)                                   |
-| `putIf(table, key, check, cells)`                          | writes the cells only while one cell holds a value (or is missing), atomically; `true` when written |
-| `deleteIf(table, key, check, columns?)`                    | deletes only while one cell holds a value, atomically; `true` when deleted                          |
-| `scan(table, { prefix?, start?, end?, limit?, columns? })` | rows in key order, `limit` 100 by default, at most `maxScanRows`; refused where `hasScan` is false  |
-| `ping()`                                                   | the health check                                                                                    |
-| `native`, `mapError(e, op?)`                               | the library's client, and its errors mapped to the classes below                                    |
-| `widecolumns.get(name?)`, `widecolumns.get(Class, name?)`  | the connection of a name, typed by its class                                                        |
+| Member                                                     | What it does                                                                                                                                                          |
+| ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `createTable(table, families)`, `dropTable(table)`         | creates a table when it is missing, drops one when it exists                                                                                                          |
+| `put(table, key, cells)`                                   | writes cells (`{ family: { qualifier: value } }`), atomic per row                                                                                                     |
+| `find(table, key, { columns?, as? })`                      | the row, or `undefined`; values as text, or bytes with `as: 'bytes'`                                                                                                  |
+| `findMany(table, keys, { columns?, as? })`                 | the rows by key in a `Map`, missing ones left out; one call on Bigtable and Cassandra (`IN`), one read per key at once elsewhere; at most `MAX_FIND_MANY_KEYS` (1000) |
+| `delete(table, key, columns?)`                             | the row, or its families (`profile`) and columns (`profile:name`)                                                                                                     |
+| `putIf(table, key, check, cells)`                          | writes the cells only while one cell holds a value (or is missing), atomically; `true` when written                                                                   |
+| `deleteIf(table, key, check, columns?)`                    | deletes only while one cell holds a value, atomically; `true` when deleted                                                                                            |
+| `scan(table, { prefix?, start?, end?, limit?, columns? })` | rows in key order, `limit` 100 by default, at most `maxScanRows`; refused where `hasScan` is false                                                                    |
+| `ping()`                                                   | the health check                                                                                                                                                      |
+| `native`, `mapError(e, op?)`                               | the library's client, and its errors mapped to the classes below                                                                                                      |
+| `widecolumns.get(name?)`, `widecolumns.get(Class, name?)`  | the connection of a name, typed by its class                                                                                                                          |
 
 Errors: `WidecolumnUnavailableError` (503: the server cannot be reached, the connection broke),
 `WidecolumnTimeoutError` (504: one operation timed out or was given up), `WidecolumnQuotaError`

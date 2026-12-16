@@ -6,6 +6,7 @@ export type WidecolumnOperation =
   | 'create-table'
   | 'drop-table'
   | 'find'
+  | 'find-many'
   | 'put'
   | 'delete'
   | 'put-if'

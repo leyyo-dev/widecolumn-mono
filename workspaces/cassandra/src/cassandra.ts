@@ -371,6 +371,38 @@ export class WidecolumnCassandra extends WidecolumnBase<Client, WidecolumnCassan
     return Object.keys(cells).length === 0 ? undefined : { key, cells };
   }
 
+  protected override async readRows(
+    native: Client,
+    table: string,
+    keys: readonly string[],
+  ): Promise<readonly WidecolumnRawRow[]> {
+    // One query with `IN` on the partition key, page by page; the base keeps the columns asked for.
+    const marks = keys.map(() => '?').join(', ');
+    const cql = `SELECT key, family, qualifier, value FROM ${this._quote(table)} WHERE key IN (${marks})`;
+    const rows = new Map<string, Record<string, Record<string, Uint8Array>>>();
+    let pageState: string | undefined;
+    do {
+      const result = await native.execute(cql, [...keys], {
+        ...this._query,
+        fetchSize: READ_PAGE_ROWS,
+        ...(pageState === undefined ? {} : { pageState }),
+      });
+      for (const row of result.rows) {
+        const key = row['key'] as string;
+        const family = row['family'] as string;
+        const value = row['value'] as Uint8Array | null;
+        const cells = rows.get(key) ?? {};
+        rows.set(key, cells);
+        cells[family] ??= {};
+        cells[family][row['qualifier'] as string] =
+          value === null ? new Uint8Array() : new Uint8Array(value);
+      }
+      const next: unknown = result.pageState;
+      pageState = typeof next === 'string' && next !== '' ? next : undefined;
+    } while (pageState !== undefined);
+    return [...rows].map(([key, cells]) => ({ key, cells }));
+  }
+
   protected async writeRow(
     native: Client,
     table: string,

@@ -5,6 +5,7 @@ export {
   WIDECOLUMN_DEFAULT_NAME,
   WIDECOLUMN_LIMIT_DEFAULTS,
   WidecolumnBase,
+  MAX_FIND_MANY_KEYS,
   type WidecolumnBaseLeyyo,
   type WidecolumnOptions,
   type WidecolumnSettings,

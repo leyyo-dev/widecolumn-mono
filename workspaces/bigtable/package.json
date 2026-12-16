@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/widecolumn-bigtable",
-  "version": "2.0.23",
+  "version": "2.0.24",
   "description": "The Bigtable driver of the Leyyo wide-column base, on @google-cloud/bigtable",
   "keywords": [
     "leyyo",

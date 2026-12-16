@@ -3,6 +3,7 @@ import { strict as assert } from 'node:assert';
 import { testMatch } from '@leyyo/core/testing';
 import { DeveloperError } from '@leyyo/core';
 import {
+  MAX_FIND_MANY_KEYS,
   WidecolumnQueryError,
   WidecolumnUnavailableError,
   type WidecolumnBase,
@@ -130,6 +131,38 @@ export function widecolumnSuite(_file: number, target: WidecolumnSuiteTarget): v
         key,
         cells: { profile: { 'na/me #?': 'Çağ ✓' } },
       });
+    });
+
+    test('2.7')(
+      `[widecolumn-t159] findMany reads many keys in one call, leaving out missing rows`,
+      async () => {
+        const found = await db.findMany(table, ['user-1', 'missing', 'user-1', 'bytes']);
+        testMatch.same([...found.keys()].sort(), ['bytes', 'user-1']);
+        testMatch.same(found.get('user-1'), {
+          key: 'user-1',
+          cells: { profile: { name: 'Ada', city: 'London' }, stats: { visits: '3' } },
+        });
+        const narrowed = await db.findMany(table, ['user-1', 'bytes'], { columns: ['profile'] });
+        testMatch.same([...narrowed.keys()], ['user-1']);
+        const bytes = await db.findMany(table, ['bytes'], { as: 'bytes' });
+        testMatch.same(
+          bytes.get('bytes')?.cells['stats']?.['raw'],
+          Uint8Array.from([0, 1, 254, 255]),
+        );
+        assert.equal((await db.findMany(table, [])).size, 0);
+      },
+    );
+
+    test('2.8')(`[widecolumn-t160] findMany refuses an empty key and too many keys`, async () => {
+      await assert.rejects(
+        db.findMany(table, ['user-1', '']),
+        testMatch.error({ code: 'leyyo.widecolumn.invalid-key' }),
+      );
+      const many = Array.from({ length: MAX_FIND_MANY_KEYS + 1 }, (_, i) => `k-${String(i)}`);
+      await assert.rejects(
+        db.findMany(table, many),
+        testMatch.error({ code: 'leyyo.widecolumn.too-many-keys' }),
+      );
     });
   });
 

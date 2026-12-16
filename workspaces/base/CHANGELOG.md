@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.32 (2026-12-16)
+
+findMany: many rows by key in one call (Bigtable keys, Cassandra IN) (widecolumn-4)
+
 ## 2.0.31 (2026-12-16)
 
 Host starts its connections with connections.startAll (llm-12)

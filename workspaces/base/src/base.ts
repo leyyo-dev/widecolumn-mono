@@ -218,6 +218,12 @@ const decoder = new TextDecoder();
  * in column families. Drivers extend it; the lifecycle opens it at bootstrap and closes it at
  * shutdown.
  */
+/** The most keys one `findMany` reads. */
+export const MAX_FIND_MANY_KEYS = 1000;
+
+/**
+ *
+ */
 export abstract class WidecolumnBase<
   N = unknown,
   O extends WidecolumnOptions = WidecolumnOptions,
@@ -737,6 +743,82 @@ export abstract class WidecolumnBase<
     return row === undefined ? undefined : this._finish(row, columns, options.as);
   }
 
+  /** The rows of many keys with their values as text, by key; a key without cells is left out. */
+  findMany(
+    table: string,
+    keys: readonly string[],
+    options?: WidecolumnReadOptions & { readonly as?: 'text' },
+  ): Promise<Map<string, WidecolumnRow>>;
+  /** The rows of many keys with their values as bytes, by key. */
+  findMany(
+    table: string,
+    keys: readonly string[],
+    options: WidecolumnReadOptions & { readonly as: 'bytes' },
+  ): Promise<Map<string, WidecolumnRow<Uint8Array>>>;
+  /**
+   * The rows of many keys, by key, in one call where the database has one (Bigtable `readRows`
+   * with keys, Cassandra `IN`), else one read per key at once; a key without cells (of the
+   * columns asked for) is left out, a key given twice is read once. At most
+   * `MAX_FIND_MANY_KEYS` (1000) keys.
+   * @throws {DeveloperError} `leyyo.widecolumn.invalid-table`, `leyyo.widecolumn.invalid-key`,
+   * `leyyo.widecolumn.invalid-column`, `leyyo.widecolumn.too-many-keys`.
+   * @throws {WidecolumnUnavailableError} when the connection is not open, and the other error
+   * classes, mapped from the library's error.
+   */
+  findMany(
+    table: string,
+    keys: readonly string[],
+    options: WidecolumnReadOptions = {},
+  ): Promise<Map<string, WidecolumnRow<WidecolumnValue>>> {
+    return this.measure('find-many', () => this._findRows(table, keys, options));
+  }
+
+  /** Reads many rows: the work of `findMany`. */
+  private async _findRows(
+    table: string,
+    keys: readonly string[],
+    options: WidecolumnReadOptions,
+  ): Promise<Map<string, WidecolumnRow<WidecolumnValue>>> {
+    this._checkTable(table);
+    const unique = [...new Set(keys)];
+    unique.forEach((k) => {
+      this._checkKey(k);
+    });
+    if (unique.length > MAX_FIND_MANY_KEYS) {
+      throw new DeveloperError(
+        'leyyo.widecolumn.too-many-keys',
+        `findMany reads at most ${String(MAX_FIND_MANY_KEYS)} keys, not ${String(unique.length)}`,
+        {
+          database: this.name,
+          count: unique.length,
+          max: MAX_FIND_MANY_KEYS,
+          hint: 'One call answers every row at once in memory; a longer list belongs to a scan by key range or to several calls.',
+          fix: `Split the keys into lists of at most ${String(MAX_FIND_MANY_KEYS)}, or scan the key range.`,
+        },
+      );
+    }
+    const columns = this._columnsOf(options.columns);
+    const found = new Map<string, WidecolumnRow<WidecolumnValue>>();
+    if (unique.length === 0) {
+      return found;
+    }
+    const native = this.getOpenNative('findMany');
+    let rows: readonly WidecolumnRawRow[];
+    try {
+      rows = await this.readRows(native, table, unique, columns);
+    } catch (e) {
+      throw this.mapError(e, 'findMany');
+    }
+    const asked = new Set(unique);
+    for (const raw of rows) {
+      const row = asked.has(raw.key) ? this._finish(raw, columns, options.as) : undefined;
+      if (row !== undefined) {
+        found.set(raw.key, row);
+      }
+    }
+    return found;
+  }
+
   /**
    * Writes cells into a row, creating it when it is missing; other cells of the row stay. The
    * cells of one call are written together, atomically where the database writes a row so.
@@ -1053,6 +1135,21 @@ export abstract class WidecolumnBase<
     key: string,
     columns: readonly WidecolumnColumn[],
   ): Promise<WidecolumnRawRow | undefined>;
+  /**
+   * Reads the rows of `keys` (unique, not empty), each as `readRow` does; rows without cells are
+   * left out. By default one `readRow` per key at once; a driver whose database reads many keys
+   * in one call overrides it.
+   */
+  protected async readRows(
+    native: N,
+    table: string,
+    keys: readonly string[],
+    columns: readonly WidecolumnColumn[],
+  ): Promise<readonly WidecolumnRawRow[]> {
+    const rows = await Promise.all(keys.map((k) => this.readRow(native, table, k, columns)));
+    return rows.filter((r) => r !== undefined);
+  }
+
   /** Writes the cells of a row together; never called with no cells. */
   protected abstract writeRow(
     native: N,
