@@ -312,14 +312,19 @@ export class WidecolumnHbase extends WidecolumnBase<
     table: string,
     range: WidecolumnRange,
   ): Promise<WidecolumnRawRow[]> {
-    const { prefix, start, end, limit, columns } = range;
-    const path = `${this._table(table)}/${prefix === undefined ? '' : this._segment(prefix)}*`;
+    const { prefix, start, end, after, limit, columns } = range;
+    // With `after` the prefix becomes a range of keys, so the scanner takes one start row.
+    const isGlob = prefix !== undefined && after === undefined;
+    const path = `${this._table(table)}/${isGlob ? this._segment(prefix) : ''}*`;
     const query: Record<string, string | string[]> = { limit: String(limit) };
-    if (start !== undefined) {
-      query['startrow'] = start;
+    // The smallest key after `after` in byte order is `after` with a 0 byte.
+    const first = after === undefined ? start : `${after}\u0000`;
+    if (first !== undefined) {
+      query['startrow'] = first;
     }
-    if (end !== undefined) {
-      query['endrow'] = end;
+    const last = prefix !== undefined && after !== undefined ? this._after(prefix) : end;
+    if (last !== undefined) {
+      query['endrow'] = last;
     }
     if (columns.length > 0) {
       query['column'] = columns.map((c) =>
@@ -339,6 +344,12 @@ export class WidecolumnHbase extends WidecolumnBase<
       }
       throw e;
     }
+  }
+
+  /** The first key after every key that starts with `prefix`. */
+  private _after(prefix: string): string {
+    const last = prefix.charCodeAt(prefix.length - 1);
+    return `${prefix.slice(0, -1)}${String.fromCharCode(last + 1)}`;
   }
 
   protected errorClassOf(e: unknown): WidecolumnErrorClass | undefined {

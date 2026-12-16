@@ -300,6 +300,47 @@ export function widecolumnSuite(_file: number, target: WidecolumnSuiteTarget): v
       testMatch.same(await db.scan(scanned, { prefix: 'z' }), []);
     });
 
+    scanTest(
+      '4.7',
+      `[widecolumn-t163] reads page by page after the last key, also in a prefix`,
+      async () => {
+        const first = await db.scan(scanned, { limit: 2 });
+        testMatch.same(keysOf(first), ['a-1', 'a-2']);
+        testMatch.same(keysOf(await db.scan(scanned, { after: 'a-2', limit: 2 })), ['a-3', 'b-1']);
+        testMatch.same(keysOf(await db.scan(scanned, { prefix: 'a-', after: 'a-1' })), [
+          'a-2',
+          'a-3',
+        ]);
+        testMatch.same(keysOf(await db.scan(scanned, { after: 'a-3', end: 'b-2' })), ['b-1']);
+        testMatch.same(keysOf(await db.scan(scanned, { prefix: 'b-', after: 'b-2' })), []);
+        await assert.rejects(
+          db.scan(scanned, { start: 'a', after: 'a-1' }),
+          testMatch.error({ code: 'leyyo.widecolumn.invalid-range' }),
+        );
+      },
+    );
+
+    scanTest('4.8', `[widecolumn-t164] stream reads every row of a range in pages`, async () => {
+      const all: string[] = [];
+      for await (const row of db.stream(scanned, { limit: 2 })) {
+        all.push(row.key);
+      }
+      testMatch.same(all, keys);
+      const inPrefix: string[] = [];
+      for await (const row of db.stream(scanned, { prefix: 'a-', limit: 1, columns: ['stats'] })) {
+        inPrefix.push(row.key);
+      }
+      testMatch.same(inPrefix, ['a-1']);
+      const stopped: string[] = [];
+      for await (const row of db.stream(scanned, { start: 'b-1', limit: 1 })) {
+        stopped.push(row.key);
+        if (stopped.length === 2) {
+          break;
+        }
+      }
+      testMatch.same(stopped, ['b-1', 'b-2']);
+    });
+
     test('4.6')(`[widecolumn-t50] a database without key order refuses scan`, async (ctx) => {
       if (db.hasScan) {
         ctx.skip();

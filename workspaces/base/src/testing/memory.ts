@@ -290,6 +290,9 @@ export class WidecolumnMemory extends WidecolumnBase<MemoryWidecolumnStore> {
 
   /** Whether a key is in the prefix or the range of a scan. */
   private _inRange(key: string, range: WidecolumnRange): boolean {
+    if (range.after !== undefined && this._compare(key, range.after) <= 0) {
+      return false;
+    }
     if (range.prefix !== undefined) {
       return key.startsWith(range.prefix);
     }

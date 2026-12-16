@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.27 (2026-12-16)
+
+Scans page by page (after) and as a stream (widecolumn-5)
+
 ## 2.0.26 (2026-12-16)
 
 putMany: many rows in one call (Bigtable MutateRows, HBase multi-row cell set) (widecolumn-6)

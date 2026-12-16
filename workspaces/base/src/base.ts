@@ -68,7 +68,12 @@ export interface WidecolumnScanOptions extends WidecolumnReadOptions {
   readonly start?: string;
   /** The last key, exclusive; to the last row when missing. */
   readonly end?: string;
-  /** How many rows at most; 100 by default. */
+  /**
+   * The rows after this key, exclusive: the key of the last row of the page before, to read
+   * page by page; with `prefix` or `end`, not with `start`.
+   */
+  readonly after?: string;
+  /** How many rows at most; 100 by default. For `stream`, the rows of one page. */
   readonly limit?: number;
 }
 
@@ -88,6 +93,8 @@ export interface WidecolumnRange {
   readonly start?: string;
   /** The last key, exclusive. */
   readonly end?: string;
+  /** The rows after this key, exclusive; never together with `start`, may be with `prefix`. */
+  readonly after?: string;
   /** How many rows at most. */
   readonly limit: number;
   /** The cells to read; every cell when empty. */
@@ -1107,14 +1114,59 @@ export abstract class WidecolumnBase<
     table: string,
     options: WidecolumnScanOptions = {},
   ): Promise<WidecolumnRow<WidecolumnValue>[]> {
-    return this.measure('scan', () => this._scanRows(table, options));
+    return this.measure('scan', async () => (await this._scanPage(table, options)).rows);
   }
 
-  /** Reads the rows of a range: the work of `scan`. */
-  private async _scanRows(
+  /** Every row of a prefix or a range in key order, page by page, their values as text. */
+  stream(
+    table: string,
+    options?: WidecolumnScanOptions & { readonly as?: 'text' },
+  ): AsyncIterable<WidecolumnRow>;
+  /** Every row of a prefix or a range in key order, page by page, their values as bytes. */
+  stream(
+    table: string,
+    options: WidecolumnScanOptions & { readonly as: 'bytes' },
+  ): AsyncIterable<WidecolumnRow<Uint8Array>>;
+  /**
+   * Every row of a prefix or a range in key order, read page by page (`limit` rows a page, each
+   * page one `scan` after the last key of the page before), so a large range never sits in
+   * memory at once. Breaking out of the loop reads no further page. The rows are not a
+   * snapshot: a row written during the loop may or may not be read.
+   * @yields {WidecolumnRow} each row of the range, in key order.
+   * @throws {DeveloperError} as `scan`, when the first page is read.
+   * @throws {WidecolumnUnavailableError} and the other error classes, from the page that fails.
+   */
+  async *stream(
+    table: string,
+    options: WidecolumnScanOptions = {},
+  ): AsyncIterable<WidecolumnRow<WidecolumnValue>> {
+    let page: WidecolumnScanOptions = options;
+    for (;;) {
+      const current = page;
+      const read = await this.measure('scan', () => this._scanPage(table, current));
+      yield* read.rows;
+      // The database cuts a page at the limit, so a shorter one is the last.
+      if (read.lastKey === undefined || read.count < read.limit) {
+        return;
+      }
+      // The next pages start after the last key, so `start` is left out of them.
+      page = { ...this._withoutStart(options), after: read.lastKey };
+    }
+  }
+
+  /**
+   * Reads one page of a range: the work of `scan`, with what `stream` needs for the next page
+   * (the key of the last row the database gave, how many rows it gave, the limit).
+   */
+  private async _scanPage(
     table: string,
     options: WidecolumnScanOptions,
-  ): Promise<WidecolumnRow<WidecolumnValue>[]> {
+  ): Promise<{
+    rows: WidecolumnRow<WidecolumnValue>[];
+    lastKey: string | undefined;
+    count: number;
+    limit: number;
+  }> {
     if (!this.hasScan) {
       throw new DeveloperError(
         'leyyo.widecolumn.no-scan',
@@ -1136,6 +1188,7 @@ export abstract class WidecolumnBase<
     } catch (e) {
       throw this.mapError(e, 'scan');
     }
+
     const result: WidecolumnRow<WidecolumnValue>[] = [];
     for (const row of rows) {
       const finished = this._finish(row, range.columns, options.as);
@@ -1143,7 +1196,7 @@ export abstract class WidecolumnBase<
         result.push(finished);
       }
     }
-    return result;
+    return { rows: result, lastKey: rows.at(-1)?.key, count: rows.length, limit: range.limit };
   }
 
   /**
@@ -1400,7 +1453,18 @@ export abstract class WidecolumnBase<
    * @throws {DeveloperError} `leyyo.widecolumn.invalid-range`, `leyyo.widecolumn.invalid-limit`.
    */
   private _rangeOf(options: WidecolumnScanOptions): WidecolumnRange {
-    const { prefix, start, end, limit = DEFAULT_LIMIT } = options;
+    const { prefix, start, end, after, limit = DEFAULT_LIMIT } = options;
+    if (after !== undefined && start !== undefined) {
+      throw new DeveloperError(
+        'leyyo.widecolumn.invalid-range',
+        'A scan takes after or start, not both',
+        {
+          database: this.name,
+          hint: 'after is where the next page starts (the last key of the page before, excluded); start is the first key of the whole range.',
+          fix: 'Read the first page with start, the next ones with after: scan(table, { after: last.key, end, limit }).',
+        },
+      );
+    }
     if (prefix !== undefined && (start !== undefined || end !== undefined)) {
       throw new DeveloperError(
         'leyyo.widecolumn.invalid-range',
@@ -1452,9 +1516,19 @@ export abstract class WidecolumnBase<
       ...(prefix === undefined || prefix === '' ? {} : { prefix }),
       ...(start === undefined ? {} : { start }),
       ...(end === undefined ? {} : { end }),
+      ...(after === undefined ? {} : { after }),
       limit: capped,
       columns: this._columnsOf(options.columns),
     };
+  }
+
+  /** The options of a scan without their `start`. */
+  private _withoutStart(options: WidecolumnScanOptions): WidecolumnScanOptions {
+    const copy: { -readonly [K in keyof WidecolumnScanOptions]: WidecolumnScanOptions[K] } = {
+      ...options,
+    };
+    delete copy.start;
+    return copy;
   }
 
   /** @throws {DeveloperError} `leyyo.widecolumn.invalid-table` for an empty name. */

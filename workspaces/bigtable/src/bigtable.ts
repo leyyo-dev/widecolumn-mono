@@ -357,16 +357,24 @@ export class WidecolumnBigtable extends WidecolumnBase<Instance, WidecolumnBigta
     table: string,
     range: WidecolumnRange,
   ): Promise<WidecolumnRawRow[]> {
-    const { prefix, start, end, limit, columns } = range;
+    const { prefix, start, end, after, limit, columns } = range;
+    // A prefix and a range would be two ranges of the library (their union), so a prefix with
+    // `after` becomes one range: after the key, before the first key past the prefix.
+    const isRange = start !== undefined || end !== undefined || after !== undefined;
+    const last = prefix === undefined ? end : this._after(prefix);
     const [rows] = await native.table(table).getRows({
-      ...(prefix === undefined ? {} : { prefix }),
-      ...(start === undefined && end === undefined
+      ...(prefix === undefined || after !== undefined ? {} : { prefix }),
+      ...(!isRange
         ? {}
         : {
             ranges: [
               {
-                ...(start === undefined ? {} : { start: { value: start, inclusive: true } }),
-                ...(end === undefined ? {} : { end: { value: end, inclusive: false } }),
+                ...(after !== undefined
+                  ? { start: { value: after, inclusive: false } }
+                  : start === undefined
+                    ? {}
+                    : { start: { value: start, inclusive: true } }),
+                ...(last === undefined ? {} : { end: { value: last, inclusive: false } }),
               },
             ],
           }),
@@ -441,6 +449,12 @@ export class WidecolumnBigtable extends WidecolumnBase<Instance, WidecolumnBigta
   }
 
   /** A row of the library as a row of the base. */
+  /** The first key after every key that starts with `prefix`, as the library builds it. */
+  private _after(prefix: string): string {
+    const last = prefix.charCodeAt(prefix.length - 1);
+    return `${prefix.slice(0, -1)}${String.fromCharCode(last + 1)}`;
+  }
+
   private _rowOf(row: Row): WidecolumnRawRow {
     const cells: Record<string, Record<string, Uint8Array>> = {};
     for (const [family, qualifiers] of Object.entries(row.data as RowData)) {

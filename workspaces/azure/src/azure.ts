@@ -430,9 +430,11 @@ export class WidecolumnAzure extends WidecolumnBase<
     const start = prefix === undefined ? this._escapeOf(range.start) : this._escape(prefix);
     const end =
       prefix === undefined ? this._escapeOf(range.end) : this._after(this._escape(prefix));
+    const after = this._escapeOf(range.after);
     const bounds = [
       start === undefined ? undefined : this._loaded().odata`PartitionKey ge ${start}`,
       end === undefined ? undefined : this._loaded().odata`PartitionKey lt ${end}`,
+      after === undefined ? undefined : this._loaded().odata`PartitionKey gt ${after}`,
     ].filter((f) => f !== undefined);
     return this._rowsOf(table, this._and(bounds.join(' and '), this._filterOf(columns)), limit);
   }
