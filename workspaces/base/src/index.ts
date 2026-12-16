@@ -6,6 +6,8 @@ export {
   WIDECOLUMN_LIMIT_DEFAULTS,
   WidecolumnBase,
   MAX_FIND_MANY_KEYS,
+  MAX_PUT_MANY_ROWS,
+  type WidecolumnPutRow,
   type WidecolumnBaseLeyyo,
   type WidecolumnOptions,
   type WidecolumnSettings,

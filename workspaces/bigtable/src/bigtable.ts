@@ -276,6 +276,18 @@ export class WidecolumnBigtable extends WidecolumnBase<Instance, WidecolumnBigta
       .mutate({ key, data: this._dataOf(cells), method: 'insert' }, this._gaxOption());
   }
 
+  protected override async writeRows(
+    native: Instance,
+    table: string,
+    rows: readonly { readonly key: string; readonly cells: WidecolumnRawCells }[],
+  ): Promise<void> {
+    // One MutateRows call; each row's mutation is atomic, the rows are not.
+    await native.table(table).mutate(
+      rows.map((r) => ({ key: r.key, data: this._dataOf(r.cells), method: 'insert' })),
+      this._gaxOption(),
+    );
+  }
+
   protected async writeRowIf(
     native: Instance,
     table: string,

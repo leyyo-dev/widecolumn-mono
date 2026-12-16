@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.7 (2026-12-16)
+
+putMany: many rows in one call (Bigtable MutateRows, HBase multi-row cell set) (widecolumn-6)
+
 ## 2.0.6 (2026-12-16)
 
 Raise the floor on @leyyo/widecolumn 2.0.32 (findMany, readRows)

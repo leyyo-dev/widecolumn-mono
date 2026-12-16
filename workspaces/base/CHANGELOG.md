@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.33 (2026-12-16)
+
+putMany: many rows in one call (Bigtable MutateRows, HBase multi-row cell set) (widecolumn-6)
+
 ## 2.0.32 (2026-12-16)
 
 findMany: many rows by key in one call (Bigtable keys, Cassandra IN) (widecolumn-4)

@@ -218,6 +218,15 @@ const decoder = new TextDecoder();
  * in column families. Drivers extend it; the lifecycle opens it at bootstrap and closes it at
  * shutdown.
  */
+/** A row of `putMany`: its key and the cells to write. */
+export interface WidecolumnPutRow {
+  readonly key: string;
+  readonly cells: WidecolumnCells;
+}
+
+/** The most rows one `putMany` writes. */
+export const MAX_PUT_MANY_ROWS = 1000;
+
 /** The most keys one `findMany` reads. */
 export const MAX_FIND_MANY_KEYS = 1000;
 
@@ -849,6 +858,71 @@ export abstract class WidecolumnBase<
   }
 
   /**
+   * Writes the cells of many rows in one call where the database has one (Bigtable `MutateRows`,
+   * HBase a cell set of many rows), else one `put` per row at once. Each row is written as `put`
+   * writes it, atomically on its own; the rows are not one transaction, so a failure may leave
+   * some of them written. Rows without cells are skipped. At most `MAX_PUT_MANY_ROWS` (1000) rows,
+   * each key once.
+   * @throws {DeveloperError} `leyyo.widecolumn.invalid-table`, `leyyo.widecolumn.invalid-key`,
+   * `leyyo.widecolumn.invalid-family`, `leyyo.widecolumn.invalid-qualifier`,
+   * `leyyo.widecolumn.too-many-keys`, `leyyo.widecolumn.duplicate-key`.
+   * @throws {WidecolumnUnavailableError} when the connection is not open, and the other error
+   * classes, mapped from the library's error.
+   */
+  putMany(table: string, rows: readonly WidecolumnPutRow[]): Promise<void> {
+    return this.measure('put-many', () => this._putRows(table, rows));
+  }
+
+  /** Writes many rows: the work of `putMany`. */
+  private async _putRows(table: string, rows: readonly WidecolumnPutRow[]): Promise<void> {
+    this._checkTable(table);
+    if (rows.length > MAX_PUT_MANY_ROWS) {
+      throw new DeveloperError(
+        'leyyo.widecolumn.too-many-keys',
+        `putMany writes at most ${String(MAX_PUT_MANY_ROWS)} rows, not ${String(rows.length)}`,
+        {
+          database: this.name,
+          count: rows.length,
+          max: MAX_PUT_MANY_ROWS,
+          hint: 'One call sends every row at once; the databases cap the mutations of one request.',
+          fix: `Split the rows into lists of at most ${String(MAX_PUT_MANY_ROWS)}.`,
+        },
+      );
+    }
+    const raw = new Map<string, WidecolumnRawCells>();
+    for (const row of rows) {
+      this._checkKey(row.key);
+      if (raw.has(row.key)) {
+        throw new DeveloperError(
+          'leyyo.widecolumn.duplicate-key',
+          `putMany got the key ${row.key} twice`,
+          {
+            database: this.name,
+            key: row.key,
+            hint: 'The rows of one putMany may be written in any order, so two writes of one key have no defined winner.',
+            fix: 'Merge the cells of the key into one row before the call.',
+          },
+        );
+      }
+      raw.set(row.key, this._rawCellsOf(row.cells));
+    }
+    const native = this.getOpenNative('putMany');
+    const written = [...raw].filter(([, cells]) => cells.size > 0);
+    if (written.length === 0) {
+      return;
+    }
+    try {
+      await this.writeRows(
+        native,
+        table,
+        written.map(([key, cells]) => ({ key, cells })),
+      );
+    } catch (e) {
+      throw this.mapError(e, 'putMany');
+    }
+  }
+
+  /**
    * The cells of `put` and `putIf` as bytes; families without cells are left out.
    * @throws {DeveloperError} `leyyo.widecolumn.invalid-family`, `leyyo.widecolumn.invalid-qualifier`.
    */
@@ -1148,6 +1222,18 @@ export abstract class WidecolumnBase<
   ): Promise<readonly WidecolumnRawRow[]> {
     const rows = await Promise.all(keys.map((k) => this.readRow(native, table, k, columns)));
     return rows.filter((r) => r !== undefined);
+  }
+
+  /**
+   * Writes many rows (unique keys, none without cells), each as `writeRow` does. By default one
+   * `writeRow` per row at once; a driver whose database writes many rows in one call overrides it.
+   */
+  protected async writeRows(
+    native: N,
+    table: string,
+    rows: readonly { readonly key: string; readonly cells: WidecolumnRawCells }[],
+  ): Promise<void> {
+    await Promise.all(rows.map((r) => this.writeRow(native, table, r.key, r.cells)));
   }
 
   /** Writes the cells of a row together; never called with no cells. */

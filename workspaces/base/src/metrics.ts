@@ -8,6 +8,7 @@ export type WidecolumnOperation =
   | 'find'
   | 'find-many'
   | 'put'
+  | 'put-many'
   | 'delete'
   | 'put-if'
   | 'delete-if'

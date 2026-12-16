@@ -217,6 +217,20 @@ export class WidecolumnHbase extends WidecolumnBase<
     });
   }
 
+  protected override async writeRows(
+    native: HttpClient,
+    table: string,
+    rows: readonly { readonly key: string; readonly cells: WidecolumnRawCells }[],
+  ): Promise<void> {
+    // One cell set of many rows; the REST server takes the keys from the body, not the path.
+    const body: HbaseCellSet = {
+      Row: rows.map((r) => ({ key: this._base64(r.key), Cell: this._cellsOf(r.cells) })),
+    };
+    await native.put(`${this._table(table)}/${this._segment('multi-row')}`, body, {
+      headers: JSON_HEADERS,
+    });
+  }
+
   /**
    * Check-and-put of the REST server: the cells to write, then the cell to compare as the last one.
    * The server writes only when the check cell is among the cells written; when it is not, a check

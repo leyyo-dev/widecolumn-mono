@@ -4,6 +4,7 @@ import { testMatch } from '@leyyo/core/testing';
 import { DeveloperError } from '@leyyo/core';
 import {
   MAX_FIND_MANY_KEYS,
+  MAX_PUT_MANY_ROWS,
   WidecolumnQueryError,
   WidecolumnUnavailableError,
   type WidecolumnBase,
@@ -164,6 +165,47 @@ export function widecolumnSuite(_file: number, target: WidecolumnSuiteTarget): v
         testMatch.error({ code: 'leyyo.widecolumn.too-many-keys' }),
       );
     });
+  });
+
+  describe(`putMany`, () => {
+    test('2.9')(`[widecolumn-t161] putMany writes many rows, each as put writes it`, async () => {
+      await db.put(table, 'many-1', { profile: { name: 'Old', city: 'Rome' } });
+      await db.putMany(table, [
+        { key: 'many-1', cells: { profile: { name: 'Ann' } } },
+        { key: 'many-2', cells: { profile: { name: 'Ben' }, stats: { visits: '1' } } },
+        { key: 'many-3', cells: {} },
+      ]);
+      const found = await db.findMany(table, ['many-1', 'many-2', 'many-3']);
+      testMatch.same(found.get('many-1')?.cells, { profile: { name: 'Ann', city: 'Rome' } });
+      testMatch.same(found.get('many-2')?.cells, {
+        profile: { name: 'Ben' },
+        stats: { visits: '1' },
+      });
+      assert.equal(found.has('many-3'), false);
+      await db.putMany(table, []);
+    });
+
+    test('2.10')(
+      `[widecolumn-t162] putMany refuses a key given twice and too many rows`,
+      async () => {
+        await assert.rejects(
+          db.putMany(table, [
+            { key: 'twice', cells: { profile: { name: 'a' } } },
+            { key: 'twice', cells: { profile: { city: 'b' } } },
+          ]),
+          testMatch.error({ code: 'leyyo.widecolumn.duplicate-key' }),
+        );
+        assert.equal(await db.find(table, 'twice'), undefined);
+        const rows = Array.from({ length: MAX_PUT_MANY_ROWS + 1 }, (_, i) => ({
+          key: `r-${String(i)}`,
+          cells: { profile: { name: 'x' } },
+        }));
+        await assert.rejects(
+          db.putMany(table, rows),
+          testMatch.error({ code: 'leyyo.widecolumn.too-many-keys' }),
+        );
+      },
+    );
   });
 
   describe(`delete`, () => {
