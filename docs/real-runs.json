@@ -1,0 +1,20 @@
+{
+  "runs": [
+    {
+      "package": "@leyyo/widecolumn-azure",
+      "target": "Azurite 3.38.0 (mcr.microsoft.com/azure-storage/azurite, Table)",
+      "kind": "emulator",
+      "date": "2026-12-16",
+      "result": "pass",
+      "tests": 43
+    },
+    {
+      "package": "@leyyo/widecolumn-bigtable",
+      "target": "Bigtable emulator (gcr.io/google.com/cloudsdktool/google-cloud-cli:emulators)",
+      "kind": "emulator",
+      "date": "2026-12-16",
+      "result": "pass",
+      "tests": 37
+    }
+  ]
+}
