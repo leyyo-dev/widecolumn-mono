@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.6 (2026-12-16)
+
+Raise the floor on @leyyo/widecolumn 2.0.32 (findMany, readRows)
+
 ## 2.0.5 (2026-12-16)
 
 findMany: many rows by key in one call (Bigtable keys, Cassandra IN) (widecolumn-4)
