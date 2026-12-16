@@ -44,7 +44,7 @@ export class WidecolumnHost {
     list.forEach((d) => d.$leyyo.options());
     const specs = list.map((d) => this._specOf(d));
     specs.forEach((s) => connections.register(s));
-    await Promise.all(specs.map((s) => connections.start(s)));
+    await connections.startAll(specs);
     this._registerChecks();
   }
 

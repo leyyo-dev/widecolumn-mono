@@ -54,7 +54,7 @@
     "@eslint/js": "^10.0.1",
     "@leyyo/build": "^2.0.52",
     "@leyyo/cli-eslint": "^2.0.53",
-    "@leyyo/core": "^2.0.144",
+    "@leyyo/core": "^2.0.249",
     "@leyyo/http": "^2.0.0",
     "@leyyo/server": "^2.0.0",
     "@leyyo/test": "^2.0.27",
