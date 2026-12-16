@@ -245,10 +245,11 @@ Taken on 2026-11-07:
 11. **Metrics** (2026-11-07; through `metricFactory` of `@leyyo/core` since 2026-11-16, no longer
     through `@leyyo/app-infra`). `widecolumn_operations_total{connection,
 op, result}` and `widecolumn_operation_duration_seconds{connection, op}`, measured in the base
-    around `connect`, `create-table`, `drop-table`, `find`, `put`, `delete`, `scan` and `ping`, so
-    every driver has them; `ping` is its own `op`, as in columnar-mono. `result` is `ok`,
-    `not-found` (a `find` without a row) or `error`; there is no `conflict`, the base has no
-    check-and-set. The labels never hold a table, a key or a value (`inf.4.3`).
+    around `connect`, `create-table`, `drop-table`, `find`, `put`, `delete`, `scan`, `put-if`,
+    `delete-if` and `ping`, so every driver has them; `ping` is its own `op`, as in columnar-mono.
+    `result` is `ok`, `not-found` (a `find` without a row) or `error`; a check-and-set
+    (`putIf`, `deleteIf`) whose cell held something else answers `false` and counts as `ok`, so
+    there is no `conflict`. The labels never hold a table, a key or a value (`inf.4.3`).
 12. **Hooks** (2026-11-08, `docs/hooks.md` of leyyo/common-mono). `widecolumns.hook(hookOrTransport,
 options?)` attaches a `WidecolumnHook` (`= SourceHook`) or a transport; the base tells them `opened`
     after a connection opened and `closed` after it closed (channels `widecolumn.opened`,
