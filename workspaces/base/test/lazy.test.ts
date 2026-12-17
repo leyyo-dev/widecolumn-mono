@@ -5,7 +5,6 @@ import {
   ConfigLoadError,
   config,
   connections,
-  DeveloperError,
   Field,
   type HookSet,
   testResets,
@@ -59,49 +58,7 @@ class LazyFake extends FakeDatabase {
 }
 
 describe('connections opened on their first call', () => {
-  test('[widecolumn-t134] a connection that is not eager stays closed at start, healthy while optional (a required one is opened by its check), and opens on its first call, once for concurrent ones; a wrong config still stops the start', async () => {
-    config.load({ sources: [testTool.source()] });
-    const infra = testTool.infra();
-    const main = FakeDatabase.create().configure({}).optional().attach();
-    const needed = FakeDatabase.create('needed').configure({}).attach();
-    assert.equal(main.direction, 'outbound');
-    const host = new WidecolumnHost();
-    await host.connect();
-    try {
-      assert.equal(main.isConnected, false);
-      assert.equal(main.clients.length, 0);
-      assert.equal(connections.find('widecolumn', 'main')?.isIdle, true);
-      const check = infra.checks.get('widecolumn-main');
-      assert.ok(check !== undefined);
-      testMatch.same(await check.check(new AbortController().signal), {
-        status: 'UP',
-        details: { connection: 'idle' },
-      });
-      assert.throws(() => main.native, DeveloperError);
-      let release = (): void => undefined;
-      main.openGate = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      const reads = [1, 2, 3].map((i) => main.find('profiles', `k${String(i)}`));
-      release();
-      await Promise.all(reads);
-      // One client: concurrent first calls share one open.
-      assert.equal(main.clients.length, 1);
-      assert.equal(main.native.calls.filter((c) => c.op === 'readRow').length, 3);
-      assert.equal(connections.find('widecolumn', 'main')?.isIdle, false);
-      // A required connection left idle is opened by its check, so a server that is down reads
-      // DOWN before the first call.
-      assert.equal(needed.clients.length, 0);
-      const neededCheck = infra.checks.get('widecolumn-needed');
-      assert.ok(neededCheck !== undefined);
-      // The check resolves (UP) with what the ping gives, nothing.
-      assert.equal(await neededCheck.check(new AbortController().signal), undefined);
-      assert.equal(needed.clients.length, 1);
-      assert.equal(needed.isConnected, true);
-    } finally {
-      await host.close();
-    }
-    await widecolumnsReset();
+  test('[widecolumn-t134] a wrong config still stops the start of a connection that opens later; a first open that fails with another error fails its call with the mapped error, and the next call opens', async () => {
     config.load({ sources: [testTool.source({ WIDECOLUMN_LAZY_FAKE_TIMEOUT_MS: 'slow' })] });
     const lazy = LazyFake.createLazy().configure(LazyFakeConfig).attach();
     await assert.rejects(new WidecolumnHost().connect(), ConfigLoadError);

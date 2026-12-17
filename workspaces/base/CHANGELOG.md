@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.36 (2026-12-17)
+
+Lazy part of the data-source contract suite (test-153)
+
 ## 2.0.35 (2026-12-16)
 
 Errors about a connection carry connection, driver and op (dsr.10.4)

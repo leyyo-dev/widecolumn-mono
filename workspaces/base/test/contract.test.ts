@@ -14,7 +14,8 @@ dataSourceContractSuite(9, {
   area: 'widecolumn',
   tech: 'fake',
   pool: widecolumns,
-  // The shared suite expects an open at bootstrap: the fake driver opens on its first call otherwise.
+  // The contract opens every connection at bootstrap: eager; `lazy` tests the open on the first
+  // call (dsr.3.8), widecolumn-t134 and widecolumn-t135 what is the area's own.
   setup: (name) => FakeDatabase.create(name).configure({ eager: true }),
   bare: (name) => FakeDatabase.create(name),
   host: () => new WidecolumnHost(),
@@ -30,6 +31,19 @@ dataSourceContractSuite(9, {
   },
   inject: (name) => InjectWidecolumn(name),
   infra: true,
+  lazy: {
+    setup: (name) => FakeDatabase.create(name).configure({}),
+    native: (db) => db.native,
+    hold: (db) => {
+      let release = (): void => undefined;
+      (db as FakeDatabase).openGate = new Promise((resolve) => {
+        release = resolve;
+      });
+      return () => {
+        release();
+      };
+    },
+  },
   reset: () => {
     connections.$testReset();
     // Forgets the metrics; they are created again at their first use.
