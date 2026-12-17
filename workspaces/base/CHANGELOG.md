@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.37 (2026-12-18)
+
+Move the pool onto core's dataSourcePools (common-1980)
+
 ## 2.0.36 (2026-12-17)
 
 Lazy part of the data-source contract suite (test-153)
