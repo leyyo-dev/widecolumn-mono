@@ -4,7 +4,14 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { config, connections, packageAssets, tasks, type DeveloperError } from '@leyyo/core';
+import {
+  config,
+  connections,
+  Logger,
+  packageAssets,
+  tasks,
+  type DeveloperError,
+} from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { locks } from '@leyyo/lock';
 import { fakeLockClock } from '@leyyo/lock-testing';
@@ -16,6 +23,7 @@ import {
   cqlSplitter,
   WIDECOLUMN_MIGRATE_TABLE,
   WidecolumnMigrateHost,
+  WidecolumnMigrateTarget,
   widecolumnMigrate,
   widecolumnMigrations,
   widecolumnSeeds,
@@ -199,6 +207,8 @@ describe.skipIf(points === undefined)('Cassandra', () => {
           );
         },
       });
+      // The check reads a missing history table as empty, without the lock, and never makes it.
+      testMatch.same(await new WidecolumnMigrateTarget(db).applied(), []);
       const [report] = await widecolumnMigrate.migrate([`--cassandra`, `m${suffix}`]);
       testMatch.same(
         report?.applied.map((a) => a.name),
@@ -206,6 +216,10 @@ describe.skipIf(points === undefined)('Cassandra', () => {
       );
       const { rows } = await db.execute(`SELECT km FROM ${name} WHERE km = 12 ALLOW FILTERING`);
       assert.equal(rows.length, 1);
+      testMatch.same((await new WidecolumnMigrateTarget(db).applied()).map((r) => r.name).sort(), [
+        'first-ride',
+        'rides',
+      ]);
       write(`migrations/cassandra/m${suffix}/V001__rides.cql`, `${v1}-- changed\n`);
       const error = await testTool.rejectionOf(
         widecolumnMigrate.migrate([`--cassandra`, `m${suffix}`]),
@@ -219,6 +233,56 @@ describe.skipIf(points === undefined)('Cassandra', () => {
 });
 
 describe('migrations at start', () => {
+  test('[widecolumn-t170] without WIDECOLUMN_MIGRATE_ON_START the host reads the history without the lock and warns of steps the code lacks; a missing history table stays missing', async () => {
+    const db = await memory();
+    const ran: string[] = [];
+    ridesMigration(ran);
+    const warn = vi.fn();
+    vi.spyOn(Logger.prototype as unknown as Record<'warn', unknown>, 'warn', 'get').mockReturnValue(
+      warn,
+    );
+    try {
+      // No history yet: nothing to warn about, nothing applied, no table made.
+      await new WidecolumnMigrateHost().migrate();
+      testMatch.same(ran, []);
+      assert.equal(warn.mock.calls.length, 0);
+      testMatch.same(await new WidecolumnMigrateTarget(db).applied(), []);
+      assert.equal((db as WidecolumnMemory).native.has(WIDECOLUMN_MIGRATE_TABLE), false);
+      ridesMigration(ran, 2);
+      await widecolumnMigrate.migrate();
+      // A pod of an older image knows step 1 only; another pod holds the lock, which the check
+      // does not wait for.
+      widecolumnMigrations.$testReset();
+      ridesMigration(ran);
+      await locks.tryAcquire('migrate:memory/main', { leaseMs: 90_000 });
+      await new WidecolumnMigrateHost().migrate();
+      assert.equal(warn.mock.calls[0]?.[0], 'The history has steps the code does not');
+      testMatch.like(warn.mock.calls[0][1], {
+        area: 'widecolumn',
+        tech: 'memory',
+        connection: 'main',
+        versions: [2],
+        latest: 1,
+      });
+      testMatch.same(
+        (await widecolumnMigrate.check()).map((c) => [c.connection, c.unknown.map((r) => r.name)]),
+        [['main', ['rides-2']]],
+      );
+      // Turned off, nothing is read.
+      config.$testReset();
+      config.load({
+        sources: [
+          testTool.source({ DEPLOY_ENV: 'test', WIDECOLUMN_MIGRATE_SHOULD_CHECK: 'false' }, 'env'),
+        ],
+      });
+      warn.mockClear();
+      await new WidecolumnMigrateHost().migrate();
+      assert.equal(warn.mock.calls.length, 0);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
   test('[widecolumn-t137] WIDECOLUMN_MIGRATE_ON_START opens the connections that have steps; one without stays for its first call', async () => {
     config.$testReset();
     config.load({

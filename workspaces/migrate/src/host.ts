@@ -9,16 +9,28 @@ const MAX_TIMER_MS = 2_147_483_647;
 
 /**
  * Applies the migrations at bootstrap when `WIDECOLUMN_MIGRATE_ON_START` is on: after
- * `WidecolumnHost` opened the connections, before the ready stage. A run of `leyyo run` skips it.
+ * `WidecolumnHost` opened the connections, before the ready stage. With it off, it checks them
+ * instead (`WIDECOLUMN_MIGRATE_SHOULD_CHECK`, on by default): a step the history has and the code
+ * does not is a warning, so a pod of an older image says its schema is ahead of it. A run of
+ * `leyyo run` skips both.
  * Joins the application when the package is imported.
  */
 @Injectable()
 export class WidecolumnMigrateHost {
-  /** Applies the pending migrations of every attached connection, when asked to. */
+  /**
+   * Applies the pending migrations of every attached connection, when asked to; checks them
+   * against the history otherwise.
+   */
   @OnBootstrap({ after: [WidecolumnHost], timeoutMs: MAX_TIMER_MS })
   async migrate(): Promise<void> {
-    if (!tasks.isTask && config.get(WidecolumnMigrateConfig).onStart) {
+    if (tasks.isTask) {
+      return;
+    }
+    const options = config.get(WidecolumnMigrateConfig);
+    if (options.onStart) {
       await widecolumnMigrate.migrate();
+    } else if (options.shouldCheck) {
+      await widecolumnMigrate.check();
     }
   }
 }

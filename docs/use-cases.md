@@ -319,14 +319,16 @@ table, one pod at a time through `migrateLock` on `@leyyo/lock`, `leyyo migrate 
 `WIDECOLUMN_MIGRATE_ON_START` (`leyyo start --migrate`).
 
 **What it brings.** The rules of the SQL and document migrations, one engine (`@leyyo/migrate`);
-tables and Cassandra's indexes and views shipped with the code.
+tables and Cassandra's indexes and views shipped with the code. A pod that does not run them reads
+the history at start without the lock and warns when it holds a step the code lacks (a pod of an
+older image on a newer schema; 2026-12-18, `WIDECOLUMN_MIGRATE_SHOULD_CHECK`).
 
 **Why it is shaped this way.** CQL files only on Cassandra and steps in code everywhere (the user,
 2026-11-20): Bigtable, HBase and Azure Tables have no statement language and no secondary indexes.
 The lease it had until 2026-12-02 needed an atomic conditional write in the base API, so every
 driver got one natively.
 
-**widecolumn-u20**
+**widecolumn-u20** widecolumn-t170
 
 ## Counters: `increment` (2026-12-18)
 

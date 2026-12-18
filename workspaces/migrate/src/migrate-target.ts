@@ -7,7 +7,7 @@ import {
   type MigrateStep,
   type MigrateTarget,
 } from '@leyyo/migrate';
-import type { WidecolumnBase } from '@leyyo/widecolumn';
+import { WidecolumnQueryError, type WidecolumnBase } from '@leyyo/widecolumn';
 import { cqlSplitter } from './cql-splitter.ts';
 
 /** The table of the history, on every connection. */
@@ -37,6 +37,22 @@ export class WidecolumnMigrateTarget implements MigrateTarget<WidecolumnBase> {
   constructor(private readonly _db: WidecolumnBase) {
     this.tech = _db.tech;
     this.name = _db.name;
+  }
+
+  /**
+   * The history without the lock, read from its row of `leyyo_migrations`: an empty list while the
+   * table is missing (the database refuses the read with `WidecolumnQueryError`), which it never
+   * creates.
+   */
+  async applied(): Promise<readonly MigrateHistoryRow[]> {
+    try {
+      return await this._applied();
+    } catch (e) {
+      if (e instanceof WidecolumnQueryError) {
+        return [];
+      }
+      throw e;
+    }
   }
 
   /**

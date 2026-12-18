@@ -15,6 +15,15 @@ export class WidecolumnMigrateConfig {
    */
   @Field('boolean')
   onStart = false;
+
+  /**
+   * `WIDECOLUMN_MIGRATE_SHOULD_CHECK`: with `onStart` off, reads the history of every attached
+   * connection that has migrations at bootstrap, without the lock, and warns of a step the history has
+   * and the code does not (a pod of an older image on a newer schema). It opens such a connection at
+   * start; turn it off where a connection must stay closed until its first call.
+   */
+  @Field('boolean')
+  shouldCheck = true;
 }
 
 /** Whether the seeds of the wide column databases run at start, `WIDECOLUMN_SEED_*`. */

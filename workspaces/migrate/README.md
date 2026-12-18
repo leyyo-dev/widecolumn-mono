@@ -91,18 +91,28 @@ widecolumnMigrations.define({
 
 ## Running
 
-| How                            | What                                                                                   |
-| ------------------------------ | -------------------------------------------------------------------------------------- |
-| `leyyo run widecolumn.migrate` | the migrations of every attached connection that has some (`leyyo migrate widecolumn`) |
-| `leyyo run widecolumn.seed`    | the seeds of `DEPLOY_ENV`                                                              |
-| `... --cassandra`              | only the Cassandra connection `main`; `--<tech> [name]` may repeat                     |
-| `WIDECOLUMN_MIGRATE_ON_START`  | migrations at start (`leyyo start --migrate`), off by default                          |
-| `WIDECOLUMN_SEED_ON_START`     | seeds at start (`leyyo start --seed`), off by default                                  |
-| `widecolumnMigrate.migrate()`  | the same from code; `.seed(...)`                                                       |
+| How                               | What                                                                                   |
+| --------------------------------- | -------------------------------------------------------------------------------------- |
+| `leyyo run widecolumn.migrate`    | the migrations of every attached connection that has some (`leyyo migrate widecolumn`) |
+| `leyyo run widecolumn.seed`       | the seeds of `DEPLOY_ENV`                                                              |
+| `... --cassandra`                 | only the Cassandra connection `main`; `--<tech> [name]` may repeat                     |
+| `WIDECOLUMN_MIGRATE_ON_START`     | migrations at start (`leyyo start --migrate`), off by default                          |
+| `WIDECOLUMN_SEED_ON_START`        | seeds at start (`leyyo start --seed`), off by default                                  |
+| `WIDECOLUMN_MIGRATE_SHOULD_CHECK` | with `WIDECOLUMN_MIGRATE_ON_START` off, a check of the history at start, on by default |
+| `widecolumnMigrate.migrate()`     | the same from code; `.seed(...)`                                                       |
 
 At start the migrations and seeds open only the connections they have steps for: a connection that
 is not eager (`@leyyo/widecolumn`, "When a connection opens") and has no migration or seed stays
 closed and opens on its first call later.
+
+Where the migrations do not run at start (`WIDECOLUMN_MIGRATE_ON_START` off, and not a task),
+`WidecolumnMigrateHost` checks them instead (`WIDECOLUMN_MIGRATE_SHOULD_CHECK`, on by default;
+`widecolumnMigrate.check()` from code): it reads the history of every connection that has migrations without
+the lock, its row of `leyyo_migrations`; a missing table, which the database refuses to read (`WidecolumnQueryError`), reads as empty, and logs the warning `The history has steps the code does not` (with `versions`
+and the code's `latest`) when the history holds a step the code lacks, so a pod of an older image
+says its schema is ahead of it (widecolumn-t170 in memory, widecolumn-t132 on ScyllaDB). It never creates the history: a missing one reads as
+empty. A history that cannot be read is logged at `debug`. The check opens such a connection at
+start, as the migrations would; turn it off where a connection must stay closed until its first call.
 
 ## Testing
 
