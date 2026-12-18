@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.11 (2026-12-18)
+
+widecolumn-testing: peer @leyyo/widecolumn ^2.0.38
+
 ## 2.0.10 (2026-12-18)
 
 widecolumn: counters with increment (widecolumn-3); fix Bigtable 8-byte counter cells
