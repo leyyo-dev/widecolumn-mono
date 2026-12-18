@@ -263,15 +263,14 @@ too.
 (`leyyo.widecolumn.eager-request`), the option at attach, or `WIDECOLUMN_EAGER=true` at start;
 never ignored.
 
-## Versions, TTL and conditional writes (planned, todo [1], [2], [3])
+## Versions and TTL (planned, todo [1], [2])
 
-**Situation.** Wide-column databases can keep older versions of a cell, expire cells and update
-counters or check-and-put atomically. Today a family keeps one version, and these features are
-reached through `native`.
+**Situation.** Wide-column databases can keep older versions of a cell and expire cells. Today a
+family keeps one version, and these features are reached through `native`.
 
 **What is planned.** Reading older versions and writing with a timestamp (todo [1]); a time to
-live per cell or family (todo [2], not on Azure, which has none); `increment` and check-and-put
-on the databases that have them (todo [3]). Until then `native` gives each library's own calls.
+live per cell or family (todo [2], not on Azure, which has none). Until then `native` gives each
+library's own calls. Counters and conditional writes are done (`increment`, `putIf`, `deleteIf`).
 
 **widecolumn-u17**
 
@@ -328,3 +327,22 @@ The lease it had until 2026-12-02 needed an atomic conditional write in the base
 driver got one natively.
 
 **widecolumn-u20**
+
+## Counters: `increment` (2026-12-18)
+
+**Situation.** Velo counts the rides of each bike and the visits of each station page in the
+wide-column database it already has, from many pods at once; a read, an add and a write lose
+counts when two pods do it together.
+
+**In NestJS.** Nothing of its own; each driver's API by hand (`ReadModifyWriteRow` on Bigtable, a
+counter table on Cassandra, an ETag loop on Azure Tables), each with its own encoding.
+
+**What Leyyo offers.** `increment(table, key, column, by)` on every wide-column connection: the new
+value as a `bigint`, a missing cell from 0, the cell as a signed 64-bit big-endian integer
+(`widecolumnCounter`). Bigtable adds in the database; the other drivers read the cell and write it
+back with `putIf` on the value read, again while another writer won.
+
+**What it brings.** One counter API and one encoding on five databases, tested by one shared suite:
+increments at once all count, a cell that holds text is refused instead of being overwritten.
+
+**widecolumn-u169** widecolumn-t165, widecolumn-t166, widecolumn-t167, widecolumn-t168

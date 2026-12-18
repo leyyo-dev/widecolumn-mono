@@ -75,6 +75,7 @@ shutdown is logged as a warning.
 | `delete(table, key, columns?)`                                     | the row, or its families (`profile`) and columns (`profile:name`)                                                                                                                                                           |
 | `putIf(table, key, check, cells)`                                  | writes the cells only while one cell holds a value (or is missing), atomically; `true` when written                                                                                                                         |
 | `deleteIf(table, key, check, columns?)`                            | deletes only while one cell holds a value, atomically; `true` when deleted                                                                                                                                                  |
+| `increment(table, key, column, by?)`                               | adds `by` (1 by default) to a counter cell atomically, from 0 when missing; the new value as a `bigint`                                                                                                                     |
 | `scan(table, { prefix?, start?, end?, after?, limit?, columns? })` | rows in key order, `limit` 100 by default, at most `maxScanRows`; `after` (the last key of the page before, excluded) reads the next page, with `prefix` or `end`; refused where `hasScan` is false                         |
 | `stream(table, { ...scan options })`                               | every row of the range as an async iterable, `limit` rows a page, one `scan` per page after the last key; leaving the loop reads no further page; not a snapshot                                                            |
 | `ping()`                                                           | the health check                                                                                                                                                                                                            |
@@ -258,6 +259,36 @@ The error classes the package defines.
 | `WidecolumnQuotaError`          | `TooManyRequestsError`    | Wide-column database {{connection}} refused the operation: a limit was reached ({{op}}) |
 | `WidecolumnTimeoutError`        | `GatewayTimeoutError`     | Wide-column database {{connection}} did not finish the operation in time ({{op}})       |
 | `WidecolumnUnavailableError`    | `ServiceUnavailableError` | Wide-column database {{connection}} is unavailable ({{op}})                             |
+
+## Counters
+
+`increment(table, key, column, by = 1)` adds `by` (a safe integer, negative to count down) to one
+cell, `family:qualifier`, atomically, and gives the new value as a `bigint`; a missing cell counts
+from 0 (widecolumn-t165). Increments at once all count (widecolumn-t166). The cell holds a signed
+64-bit big-endian integer, the form of Bigtable's `ReadModifyWriteRow` and HBase's longs; read it
+with `as: 'bytes'` and `widecolumnCounter.decode(...)`.
+
+```ts
+import { widecolumnCounter } from '@leyyo/widecolumn';
+
+const visits = await db.increment('pages', 'home', 'stats:visits');
+const row = await db.find('pages', 'home', { columns: ['stats:visits'], as: 'bytes' });
+widecolumnCounter.decode(row!.cells.stats!.visits!); // the same as visits
+```
+
+| Database                               | How                                                                                              |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Bigtable                               | `ReadModifyWriteRow` in the database                                                             |
+| Cassandra, HBase, Azure Tables, memory | the cell is read and written back with `putIf` on the value read, again while another writer won |
+
+- A cell that holds something else than 8 bytes, or a sum out of the 64-bit range, is
+  `WidecolumnQueryError` (widecolumn-t167); a column without a qualifier is
+  `leyyo.widecolumn.invalid-check`, a `by` that is no safe integer
+  `leyyo.widecolumn.invalid-increment` (widecolumn-t168).
+- Where the cell is read and written back, a writer that loses `MAX_INCREMENT_ATTEMPTS` (50) times
+  in a row gets `WidecolumnTimeoutError`; a counter written by very many processes at once belongs
+  on Bigtable, or in a counter table of Cassandra through `execute`.
+- The metrics count it as the operation `increment`.
 
 ## Conditional writes
 

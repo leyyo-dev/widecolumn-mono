@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.28 (2026-12-18)
+
+widecolumn: counters with increment (widecolumn-3); fix Bigtable 8-byte counter cells
+
 ## 2.0.27 (2026-12-16)
 
 Scans page by page (after) and as a stream (widecolumn-5)

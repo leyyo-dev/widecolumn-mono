@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.38 (2026-12-18)
+
+widecolumn: counters with increment (widecolumn-3); fix Bigtable 8-byte counter cells
+
 ## 2.0.37 (2026-12-18)
 
 Move the pool onto core's dataSourcePools (common-1980)

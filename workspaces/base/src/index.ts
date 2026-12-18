@@ -7,6 +7,7 @@ export {
   WidecolumnBase,
   MAX_FIND_MANY_KEYS,
   MAX_PUT_MANY_ROWS,
+  MAX_INCREMENT_ATTEMPTS,
   type WidecolumnPutRow,
   type WidecolumnBaseLeyyo,
   type WidecolumnOptions,
@@ -43,6 +44,7 @@ export {
   type WidecolumnMetrics,
   type WidecolumnOperation,
 } from './metrics.ts';
+export { widecolumnCounter, type WidecolumnCounter } from './widecolumn-counter.ts';
 export { InjectWidecolumn } from './inject.ts';
 export { widecolumns, type WidecolumnBaseClass, type WidecolumnPool } from './pool.ts';
 export { WidecolumnSetup, type WidecolumnFactory, type WidecolumnSetupLeyyo } from './setup.ts';

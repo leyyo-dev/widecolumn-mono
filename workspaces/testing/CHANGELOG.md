@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.10 (2026-12-18)
+
+widecolumn: counters with increment (widecolumn-3); fix Bigtable 8-byte counter cells
+
 ## 2.0.9 (2026-12-16)
 
 Errors about a connection carry connection, driver and op (dsr.10.4)

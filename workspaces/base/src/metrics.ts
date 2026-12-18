@@ -12,6 +12,7 @@ export type WidecolumnOperation =
   | 'delete'
   | 'put-if'
   | 'delete-if'
+  | 'increment'
   | 'scan'
   | 'ping'
   | 'execute';

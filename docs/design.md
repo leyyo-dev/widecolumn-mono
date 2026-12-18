@@ -21,7 +21,7 @@ Out of scope, for good or for now:
 - **Environment variables.** The application reads its config and passes the values.
 - **Mappers and schemas of values.** A cell holds a text or bytes; the application encodes
   numbers, JSON and the like.
-- **Versions, TTL, counters, conditional writes, streams** (see `todo.md`).
+- **Versions and TTL** (see `todo.md`).
 
 Document stores (DynamoDB, Firestore, ...) are in leyyo/document-mono, analytical databases in
 leyyo/columnar-mono.
@@ -274,3 +274,12 @@ options?)` attaches a `WidecolumnHook` (`= SourceHook`) or a transport; the base
     `name`, so mapping needs no loaded library. `.native` before the open throws
     `leyyo.widecolumn.not-open`. The migrations and seeds that run at start open only the
     connections they have steps for.
+15. **Counters** (2026-12-18, todo widecolumn-3). `increment(table, key, column, by)` keeps a
+    counter as a signed 64-bit big-endian integer (`widecolumnCounter`), the form of Bigtable's
+    `ReadModifyWriteRow` and of HBase's longs, and gives the new value as a `bigint`. Bigtable adds
+    in the database (`incrementCell` of the driver); the base's `incrementCell` reads the cell and
+    writes the sum with `writeRowIf` on the value read, at most `MAX_INCREMENT_ATTEMPTS` (50) times,
+    then `WidecolumnTimeoutError`. Cassandra keeps the cell in its table of fixed shape (a counter
+    table of its own would need a second table per table) and HBase's REST server has no
+    increment. Bigtable's library turns every 8-byte cell into a number even with `decode: false`;
+    the driver writes those 8 bytes back as they were.

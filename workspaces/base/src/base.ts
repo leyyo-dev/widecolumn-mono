@@ -20,6 +20,7 @@ import { WidecolumnUnavailableError } from './errors/widecolumn-unavailable.erro
 import { widecolumnHooks, type WidecolumnHook } from './hooks.ts';
 import { widecolumnMetrics, type WidecolumnOperation } from './metrics.ts';
 import type { WidecolumnConnectionScope } from './widecolumn-connection-scope.ts';
+import { widecolumnCounter } from './widecolumn-counter.ts';
 
 const log = logger.named('leyyo.widecolumn.WidecolumnBase');
 
@@ -236,6 +237,9 @@ export const MAX_PUT_MANY_ROWS = 1000;
 
 /** The most keys one `findMany` reads. */
 export const MAX_FIND_MANY_KEYS = 1000;
+
+/** How often `increment` reads and writes a counter again while other writers win. */
+export const MAX_INCREMENT_ATTEMPTS = 50;
 
 /**
  *
@@ -1033,6 +1037,118 @@ export abstract class WidecolumnBase<
         throw this.mapError(e, 'delete-if');
       }
     });
+  }
+
+  /**
+   * Adds `by` to a counter cell atomically and gives the new value: a missing cell counts from 0.
+   * The cell holds a signed 64-bit big-endian integer (`widecolumnCounter`), the form of
+   * Bigtable's `ReadModifyWriteRow` and of HBase's longs; read it with `as: 'bytes'` and
+   * `widecolumnCounter.decode`. Bigtable increments in the database; the other drivers read the
+   * cell and write it back with `putIf` on the value read, again while another writer was faster
+   * (at most `MAX_INCREMENT_ATTEMPTS` times).
+   * @throws {DeveloperError} `leyyo.widecolumn.invalid-table`, `leyyo.widecolumn.invalid-key`,
+   * `leyyo.widecolumn.invalid-check` (a column that is not `family:qualifier`),
+   * `leyyo.widecolumn.invalid-increment` (`by` not a safe integer).
+   * @throws {WidecolumnQueryError} when the cell holds something else than 8 bytes, or the sum
+   * leaves the 64-bit range.
+   * @throws {WidecolumnTimeoutError} when other writers won every attempt.
+   * @throws {WidecolumnUnavailableError} when the connection is not open, and the other error
+   * classes, mapped from the library's error.
+   */
+  increment(table: string, key: string, column: string, by = 1): Promise<bigint> {
+    return this.measure('increment', async () => {
+      this._checkTable(table);
+      this._checkKey(key);
+      const { family, qualifier } = this._checkOf({ column, value: undefined });
+      if (!Number.isSafeInteger(by)) {
+        throw new DeveloperError('leyyo.widecolumn.invalid-increment', 'by is not an integer', {
+          connection: this.name,
+          driver: this.tech,
+          column,
+          hint: 'A counter holds a signed 64-bit integer; increment adds a safe integer to it (negative to count down).',
+          fix: "increment(table, key, 'stats:visits', 1)",
+        });
+      }
+      const native = this.getOpenNative('increment');
+      try {
+        return await this.incrementCell(native, table, key, { family, qualifier }, BigInt(by));
+      } catch (e) {
+        throw this.mapError(e, 'increment');
+      }
+    });
+  }
+
+  /**
+   * Adds `by` to a counter cell and gives the new value. The base reads the cell and writes the
+   * sum with `writeRowIf` on the value read; a driver whose database increments natively
+   * (Bigtable) overrides it.
+   */
+  protected async incrementCell(
+    native: N,
+    table: string,
+    key: string,
+    cell: { readonly family: string; readonly qualifier: string },
+    by: bigint,
+  ): Promise<bigint> {
+    const { family, qualifier } = cell;
+    for (let attempt = 0; attempt < MAX_INCREMENT_ATTEMPTS; attempt++) {
+      const row = await this.readRow(native, table, key, [{ family, qualifier }]);
+      const current = row?.cells[family]?.[qualifier];
+      const next = this.counterOf(current, family, qualifier) + by;
+      const bytes = widecolumnCounter.encode(next);
+      if (bytes === undefined) {
+        throw new WidecolumnQueryError(this._counterMessage('leaves the 64-bit range'), {
+          connection: this.name,
+          driver: this.tech,
+          op: 'increment',
+          column: `${family}:${qualifier}`,
+        });
+      }
+      const written = await this.writeRowIf(
+        native,
+        table,
+        key,
+        { family, qualifier, value: current },
+        new Map([[family, new Map([[qualifier, bytes]])]]),
+      );
+      if (written) {
+        return next;
+      }
+    }
+    throw new WidecolumnTimeoutError(
+      `Wide-column database ${this.name} could not increment: other writers won every attempt`,
+      {
+        connection: this.name,
+        driver: this.tech,
+        op: 'increment',
+        attempts: MAX_INCREMENT_ATTEMPTS,
+      },
+    );
+  }
+
+  /**
+   * The value of a counter cell, 0 when it is missing.
+   * @throws {WidecolumnQueryError} when the cell does not hold 8 bytes.
+   */
+  protected counterOf(value: Uint8Array | undefined, family: string, qualifier: string): bigint {
+    if (value === undefined) {
+      return 0n;
+    }
+    const counter = widecolumnCounter.decode(value);
+    if (counter === undefined) {
+      throw new WidecolumnQueryError(this._counterMessage('does not hold a counter'), {
+        connection: this.name,
+        driver: this.tech,
+        op: 'increment',
+        column: `${family}:${qualifier}`,
+      });
+    }
+    return counter;
+  }
+
+  /** The message of a counter cell that cannot be incremented. */
+  private _counterMessage(why: string): string {
+    return `Wide-column database ${this.name} could not increment the cell: it ${why}`;
   }
 
   /**

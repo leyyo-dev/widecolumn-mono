@@ -5,6 +5,7 @@ import { DeveloperError } from '@leyyo/core';
 import {
   MAX_FIND_MANY_KEYS,
   MAX_PUT_MANY_ROWS,
+  widecolumnCounter,
   WidecolumnQueryError,
   WidecolumnUnavailableError,
   type WidecolumnBase,
@@ -494,6 +495,62 @@ export function widecolumnSuite(_file: number, target: WidecolumnSuiteTarget): v
         assert.equal(
           await codeOf(db.putIf(table, 'x', lease(undefined), { stats: { until: '1' } })),
           'leyyo.widecolumn.invalid-check',
+        );
+      },
+    );
+  });
+
+  describe(`counters`, () => {
+    test('9.1')(
+      `[widecolumn-t165] increment counts from 0 and gives the new value, in 64-bit big-endian bytes`,
+      async () => {
+        assert.equal(await db.increment(table, 'counter-1', 'stats:visits'), 1n);
+        assert.equal(await db.increment(table, 'counter-1', 'stats:visits', 41), 42n);
+        assert.equal(await db.increment(table, 'counter-1', 'stats:visits', -2), 40n);
+        const row = await db.find(table, 'counter-1', { as: 'bytes' });
+        const bytes = row?.cells['stats']?.['visits'];
+        assert.ok(bytes instanceof Uint8Array);
+        assert.equal(bytes.byteLength, 8);
+        assert.equal(widecolumnCounter.decode(bytes), 40n);
+      },
+    );
+
+    test('9.2')(`[widecolumn-t166] increments at once all count`, async () => {
+      await Promise.all(
+        Array.from({ length: 8 }, () => db.increment(table, 'counter-2', 'stats:visits')),
+      );
+      assert.equal(await db.increment(table, 'counter-2', 'stats:visits', 0), 8n);
+    });
+
+    test('9.3')(
+      `[widecolumn-t167] a cell that holds no counter is WidecolumnQueryError`,
+      async () => {
+        await db.put(table, 'counter-3', { stats: { visits: 'many' } });
+        await assert.rejects(
+          db.increment(table, 'counter-3', 'stats:visits'),
+          WidecolumnQueryError,
+        );
+      },
+    );
+
+    test('9.4')(
+      `[widecolumn-t168] a family without a qualifier, or a step that is no safe integer, is a developer error`,
+      async () => {
+        const codeOf = async (work: Promise<unknown>): Promise<unknown> => {
+          try {
+            await work;
+            return undefined;
+          } catch (e) {
+            return e instanceof DeveloperError ? e.code : e;
+          }
+        };
+        assert.equal(
+          await codeOf(db.increment(table, 'x', 'stats')),
+          'leyyo.widecolumn.invalid-check',
+        );
+        assert.equal(
+          await codeOf(db.increment(table, 'x', 'stats:visits', 1.5)),
+          'leyyo.widecolumn.invalid-increment',
         );
       },
     );

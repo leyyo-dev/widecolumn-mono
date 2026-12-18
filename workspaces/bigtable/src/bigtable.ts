@@ -18,7 +18,7 @@ import {
   type WidecolumnSettings,
 } from '@leyyo/widecolumn';
 // Types only: the library is loaded when the connection opens (`open`).
-import type { BigtableOptions, Instance, Row } from '@google-cloud/bigtable';
+import type { BigtableOptions, CreateRulesResponse, Instance, Row } from '@google-cloud/bigtable';
 import { gcpCredentials } from '@leyyo/cloud-gcp';
 import {
   WidecolumnBigtableConfig,
@@ -56,7 +56,7 @@ const LOGIN_KEYS = ['authClient', 'credentials', 'keyFilename'] as const;
 type Filter = Record<string, unknown> | Filter[];
 
 /** The cells of a row as `@google-cloud/bigtable` gives them with `decode: false`. */
-type RowData = Record<string, Record<string, { value: Uint8Array | string }[]>>;
+type RowData = Record<string, Record<string, { value: Uint8Array | string | number }[]>>;
 
 /** The gRPC status codes of Google's APIs. */
 const CODES: Readonly<Record<number, WidecolumnErrorClass>> = {
@@ -312,6 +312,50 @@ export class WidecolumnBigtable extends WidecolumnBase<Instance, WidecolumnBigta
     return matched === true;
   }
 
+  /** In the database: one `ReadModifyWriteRow` adds `by` to the 64-bit big-endian cell. */
+  protected override async incrementCell(
+    native: Instance,
+    table: string,
+    key: string,
+    cell: { readonly family: string; readonly qualifier: string },
+    by: bigint,
+  ): Promise<bigint> {
+    const { family, qualifier } = cell;
+    if (by === 0n) {
+      // A rule of 0 reaches the server as no rule at all, which it refuses: read the cell instead.
+      const row = await this.readRow(native, table, key, [{ family, qualifier }]);
+      return this.counterOf(row?.cells[family]?.[qualifier], family, qualifier);
+    }
+    let response: CreateRulesResponse[0];
+    try {
+      [response] = await native
+        .table(table)
+        .row(key)
+        .createRules({ column: `${family}:${qualifier}`, increment: Number(by) }, this._gax);
+    } catch (e) {
+      // A cell of other than 8 bytes: Bigtable answers FAILED_PRECONDITION, mapped to
+      // WidecolumnQueryError; its emulator UNKNOWN ("increment on non-64-bit value").
+      if (this._codeOf(e) === 2 && e instanceof Error && e.message.includes('non-64-bit')) {
+        throw WidecolumnQueryError.from(e, {
+          connection: this.name,
+          driver: this.tech,
+          op: 'increment',
+          column: `${family}:${qualifier}`,
+        });
+      }
+      throw e;
+    }
+    const value = response.row?.families
+      ?.find((f) => f.name === family)
+      ?.columns?.find((c) => Buffer.from(c.qualifier ?? '').toString('utf8') === qualifier)
+      ?.cells?.[0]?.value;
+    return this.counterOf(
+      value === undefined || value === null ? undefined : Uint8Array.from(Buffer.from(value)),
+      family,
+      qualifier,
+    );
+  }
+
   protected async removeRowIf(
     native: Instance,
     table: string,
@@ -464,13 +508,30 @@ export class WidecolumnBigtable extends WidecolumnBase<Instance, WidecolumnBigta
           continue;
         }
         cells[family] ??= {};
-        cells[family][qualifier] =
-          typeof value === 'string' ? new TextEncoder().encode(value) : new Uint8Array(value);
+        cells[family][qualifier] = this._bytesOf(value);
       }
     }
     const id: unknown = row.id;
     const key = typeof id === 'string' ? id : new TextDecoder().decode(id as Uint8Array);
     return { key, cells };
+  }
+
+  /**
+   * The bytes of a cell as the library gives them. With `decode: false` it still turns every cell
+   * of 8 bytes into a number when the bytes hold a safe integer (`Mutation.convertFromBytes`,
+   * `isPossibleNumber`), the signed big-endian 64-bit integer of a counter; those 8 bytes are
+   * written back as they were.
+   */
+  private _bytesOf(value: string | number | Uint8Array): Uint8Array {
+    if (typeof value === 'string') {
+      return new TextEncoder().encode(value);
+    }
+    if (typeof value === 'number') {
+      const bytes = new Uint8Array(8);
+      new DataView(bytes.buffer).setBigInt64(0, BigInt(value), false);
+      return bytes;
+    }
+    return new Uint8Array(value);
   }
 
   /**
