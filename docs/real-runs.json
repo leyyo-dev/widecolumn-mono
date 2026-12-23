@@ -15,6 +15,46 @@
       "date": "2026-12-16",
       "result": "pass",
       "tests": 37
+    },
+    {
+      "package": "@leyyo/widecolumn-azure",
+      "target": "Azurite 3.38.0 (mcr.microsoft.com/azure-storage/azurite, Table)",
+      "kind": "emulator",
+      "date": "2026-12-23",
+      "result": "pass",
+      "tests": 40
+    },
+    {
+      "package": "@leyyo/widecolumn-migrate",
+      "target": "ScyllaDB 6.2 (scylladb/scylla:6.2)",
+      "kind": "container",
+      "date": "2026-12-23",
+      "result": "pass",
+      "tests": 1
+    },
+    {
+      "package": "@leyyo/widecolumn-bigtable",
+      "target": "Bigtable emulator (gcr.io/google.com/cloudsdktool/google-cloud-cli:emulators)",
+      "kind": "emulator",
+      "date": "2026-12-23",
+      "result": "pass",
+      "tests": 40
+    },
+    {
+      "package": "@leyyo/widecolumn-cassandra",
+      "target": "ScyllaDB 6.2 (scylladb/scylla:6.2)",
+      "kind": "container",
+      "date": "2026-12-23",
+      "result": "pass",
+      "tests": 37
+    },
+    {
+      "package": "@leyyo/widecolumn-hbase",
+      "target": "Apache HBase (dajobe/hbase)",
+      "kind": "container",
+      "date": "2026-12-23",
+      "result": "fail",
+      "tests": 41
     }
   ]
 }
