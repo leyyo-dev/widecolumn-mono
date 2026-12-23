@@ -87,6 +87,49 @@ describe.skipIf(points === undefined)('Cassandra server', () => {
       await db.close();
     });
 
+    test('[widecolumn-t182] a write goes with USING TIMESTAMP and USING TTL; a family takes neither versions nor a time to live', async () => {
+      const db = WidecolumnCassandra.create('ttl').configure(options).attach();
+      await db.connect();
+      testMatch.same(
+        [db.hasTimestamps, db.hasVersions, db.hasCellTtl, db.hasFamilyTtl],
+        [true, false, true, false],
+      );
+      const table = `leyyottl${String(process.pid)}`;
+      await db.createTable(table, ['f']);
+      const at = Date.now() - 5000;
+      await db.put(table, 'k', { f: { a: '1', b: '2' } }, { timestampMs: at, ttlSeconds: 600 });
+      await db.put(table, 'k', { f: { c: '3' } });
+      const { rows } = await db.execute<{
+        qualifier: string;
+        left: number | null;
+        written: unknown;
+      }>(
+        `SELECT qualifier, TTL(value) AS left, WRITETIME(value) AS written FROM "${table}" WHERE key = ?`,
+        ['k'],
+      );
+      const byQualifier = new Map(rows.map((r) => [r.qualifier, r]));
+      for (const qualifier of ['a', 'b']) {
+        const row = byQualifier.get(qualifier);
+        assert.equal(String(row?.written), String(at * 1000));
+        assert.ok((row?.left ?? 0) > 590 && (row?.left ?? 0) <= 600, String(row?.left));
+      }
+      assert.equal(byQualifier.get('c')?.left, null);
+      assert.equal(
+        await testTool.rejectionCodeOf(
+          db.createTable(`${table}v`, [{ name: 'f', maxVersions: 2 }]),
+        ),
+        'leyyo.widecolumn.no-versions',
+      );
+      assert.equal(
+        await testTool.rejectionCodeOf(
+          db.createTable(`${table}t`, [{ name: 'f', ttlSeconds: 60 }]),
+        ),
+        'leyyo.widecolumn.no-family-ttl',
+      );
+      await db.dropTable(table);
+      await db.close();
+    });
+
     test('[widecolumn-t104] a row of more cells than a page (5000) is read whole', async () => {
       const db = WidecolumnCassandra.create('wide').configure(options).attach();
       await db.connect();

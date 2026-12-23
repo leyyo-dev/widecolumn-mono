@@ -7,15 +7,37 @@ import {
   type HttpClientSetupOptions,
 } from '@leyyo/http';
 
-/** A table of the fake server: its families, and its rows by key with cells by `family:qualifier`. */
+/** A version of a cell of the fake server. */
+interface FakeVersion {
+  readonly value: Uint8Array;
+  readonly timestamp: number;
+}
+
+/** A family of the fake server: `VERSIONS` and `TTL` (seconds) of its schema. */
+interface FakeFamily {
+  readonly versions: number;
+  readonly ttl: number | undefined;
+}
+
+/**
+ * A table of the fake server: its families, and its rows by key with the versions of each cell by
+ * `family:qualifier`, the newest first.
+ */
 interface FakeTable {
-  readonly families: Set<string>;
-  readonly rows: Map<string, Map<string, Uint8Array>>;
+  readonly families: Map<string, FakeFamily>;
+  readonly rows: Map<string, Map<string, FakeVersion[]>>;
+}
+
+/** A cell of the REST server's JSON. */
+interface JsonCell {
+  column: string;
+  $: string;
+  timestamp?: number;
 }
 
 /** A cell set of the REST server's JSON. */
 interface CellSet {
-  Row?: { key: string; Cell?: { column: string; $: string }[] }[];
+  Row?: { key: string; Cell?: JsonCell[] }[];
 }
 
 /** A request as the fake keeps it: a streamed body read whole. */
@@ -26,7 +48,10 @@ const decoder = new TextDecoder();
 
 /**
  * An http-client provider that answers like the HBase REST server, from tables in memory: the
- * schema, rows by key, cells by column, the stateless scanner. What it does not know answers 400.
+ * schema, rows by key, cells by column, the stateless scanner. Like HBase it keeps the newest
+ * `VERSIONS` of a cell by timestamp (a write with the timestamp of a version replaces it), reads
+ * the latest one unless `?v=` asks for more, and never reads a cell past the `TTL` of its family.
+ * What it does not know answers 400.
  */
 export class FakeHbaseServer extends HttpClientProvider<undefined> {
   readonly native = undefined;
@@ -80,7 +105,7 @@ export class FakeHbaseServer extends HttpClientProvider<undefined> {
     const key = decodeURIComponent(rawRow);
     const columns = rawColumns?.split(',').map((c) => decodeURIComponent(c)) ?? [];
     if (request.method === 'GET') {
-      return this._get(table, key, columns);
+      return this._get(table, key, columns, Number(url.searchParams.get('v') ?? '1'));
     }
     const check = url.searchParams.get('check');
     if (request.method === 'PUT' && check !== null) {
@@ -100,9 +125,19 @@ export class FakeHbaseServer extends HttpClientProvider<undefined> {
     table: FakeTable | undefined,
   ): HttpClientReply {
     if (request.method === 'PUT') {
-      const body = JSON.parse(decoder.decode(request.body)) as { ColumnSchema: { name: string }[] };
+      const body = JSON.parse(decoder.decode(request.body)) as {
+        ColumnSchema: { name: string; VERSIONS?: string; TTL?: string }[];
+      };
       this.tables.set(name, {
-        families: new Set(body.ColumnSchema.map((c) => c.name)),
+        families: new Map(
+          body.ColumnSchema.map((c) => [
+            c.name,
+            {
+              versions: Number(c.VERSIONS ?? '1'),
+              ttl: c.TTL === undefined ? undefined : Number(c.TTL),
+            },
+          ]),
+        ),
         rows: new Map(),
       });
       return this._text(201, '');
@@ -114,12 +149,20 @@ export class FakeHbaseServer extends HttpClientProvider<undefined> {
       this.tables.delete(name);
       return this._text(200, '');
     }
-    return this._json(200, { name, ColumnSchema: [...table.families].map((f) => ({ name: f })) });
+    return this._json(200, {
+      name,
+      ColumnSchema: [...table.families.keys()].map((f) => ({ name: f })),
+    });
   }
 
-  private _get(table: FakeTable, key: string, columns: readonly string[]): HttpClientReply {
+  private _get(
+    table: FakeTable,
+    key: string,
+    columns: readonly string[],
+    versions: number,
+  ): HttpClientReply {
     const row = table.rows.get(key);
-    const cells = row === undefined ? [] : this._cellsOf(row, columns);
+    const cells = row === undefined ? [] : this._cellsOf(table, row, columns, versions);
     return cells.length === 0
       ? this._text(404, 'Not found')
       : this._json(200, { Row: [{ key: this._b64(key), Cell: cells }] });
@@ -138,9 +181,16 @@ export class FakeHbaseServer extends HttpClientProvider<undefined> {
         }
       }
       const key = this._text64(row.key);
-      const stored = table.rows.get(key) ?? new Map<string, Uint8Array>();
+      const stored = table.rows.get(key) ?? new Map<string, FakeVersion[]>();
       for (const cell of row.Cell ?? []) {
-        stored.set(this._text64(cell.column), Buffer.from(cell.$, 'base64'));
+        const column = this._text64(cell.column);
+        const timestamp = cell.timestamp ?? Date.now();
+        const versions = this._liveOf(table, column, stored.get(column) ?? [])
+          .filter((v) => v.timestamp !== timestamp)
+          .concat({ value: Buffer.from(cell.$, 'base64'), timestamp })
+          .sort((a, b) => b.timestamp - a.timestamp)
+          .slice(0, table.families.get(column.split(':')[0] ?? '')?.versions ?? 1);
+        stored.set(column, versions);
       }
       table.rows.set(key, stored);
     }
@@ -175,7 +225,7 @@ export class FakeHbaseServer extends HttpClientProvider<undefined> {
     } else if (check !== 'delete') {
       return this._text(400, 'Bad request: Invalid check value');
     }
-    const now = table.rows.get(key)?.get(column);
+    const now = this._liveOf(table, column, table.rows.get(key)?.get(column) ?? [])[0]?.value;
     const expected = Buffer.from(last.$, 'base64');
     const holds =
       expected.length === 0
@@ -245,7 +295,7 @@ export class FakeHbaseServer extends HttpClientProvider<undefined> {
       ) {
         continue;
       }
-      const cells = this._cellsOf(table.rows.get(key) ?? new Map(), columns);
+      const cells = this._cellsOf(table, table.rows.get(key) ?? new Map(), columns, 1);
       if (cells.length > 0) {
         rows.push({ key: this._b64(key), Cell: cells });
       }
@@ -253,17 +303,34 @@ export class FakeHbaseServer extends HttpClientProvider<undefined> {
     return rows.length === 0 ? this._text(404, 'Not found') : this._json(200, { Row: rows });
   }
 
-  /** The cells of a row that match the columns, as JSON. */
+  /** The versions of a cell that are not past the `TTL` of its family, the newest first. */
+  private _liveOf(
+    table: FakeTable,
+    column: string,
+    versions: readonly FakeVersion[],
+  ): FakeVersion[] {
+    const ttl = table.families.get(column.split(':')[0] ?? '')?.ttl;
+    return versions.filter((v) => ttl === undefined || v.timestamp + ttl * 1000 > Date.now());
+  }
+
+  /** The newest `versions` live cells of a row that match the columns, as JSON. */
   private _cellsOf(
-    row: ReadonlyMap<string, Uint8Array>,
+    table: FakeTable,
+    row: ReadonlyMap<string, readonly FakeVersion[]>,
     columns: readonly string[],
-  ): { column: string; $: string }[] {
+    versions: number,
+  ): JsonCell[] {
     return [...row]
       .filter(([column]) => columns.length === 0 || this._matches(column, columns))
-      .map(([column, value]) => ({
-        column: this._b64(column),
-        $: Buffer.from(value).toString('base64'),
-      }));
+      .flatMap(([column, all]) =>
+        this._liveOf(table, column, all)
+          .slice(0, versions)
+          .map((v) => ({
+            column: this._b64(column),
+            timestamp: v.timestamp,
+            $: Buffer.from(v.value).toString('base64'),
+          })),
+      );
   }
 
   /** Whether `family:qualifier` is one of the columns, or in one of their families. */

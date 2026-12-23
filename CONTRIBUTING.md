@@ -58,6 +58,12 @@ standard TC39 decorators, `@leyyo/core` imported first.
   error classes of `@leyyo/widecolumn` in `errorClassOf`, by code where the library gives one.
 - A driver whose database keeps no key order (Cassandra) sets `hasScan` to `false`; the base
   refuses `scan`.
+- Timestamps, versions and time to live (decision 16 of the design): a driver sets `hasTimestamps`,
+  `hasVersions`, `hasCellTtl` and `hasFamilyTtl` for what its database has (all `false` in the
+  base) and honours them in `makeTable` (`WidecolumnRawFamily`), `writeRow` / `writeRows`
+  (`WidecolumnRawWrite`) and `readVersions`; the base checks the values and refuses a feature the
+  driver lacks before calling it. A driver never gives a cell past its time to live or a version
+  past the number its family keeps, also while its database still holds it (Bigtable).
 - `WidecolumnHost` registers a non-critical health check per connection (`widecolumn-<name>`,
   running `ping()`) in `healthChecks` of `@leyyo/core`, and `widecolumnMetrics`
   (`widecolumn_operations_total{connection, op, result}`,

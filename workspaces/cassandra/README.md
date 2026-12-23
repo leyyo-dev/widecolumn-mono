@@ -80,7 +80,14 @@ The row methods keep their tables in one shape, a wide row per key:
 A row is one partition, so a `put` is atomic. A `find` reads the whole partition page by page
 (5000 cells a page, following the driver's `pageState`), so a wide row is never cut off
 (widecolumn-t112). Rows are spread by a hash of their key, so `scan` is refused (`hasScan` is `false`), and families are not
-checked. The application's own tables are
+checked. A `put` takes a timestamp (`timestampMs`, sent as `USING TIMESTAMP` in microseconds) and a
+time to live (`ttlSeconds`, `USING TTL`, counted from the write; widecolumn-t182); a cell keeps one
+version, which `findVersions` gives with its `WRITETIME`. The table holds every family, so a family
+has neither versions nor a time to live of its own: `maxVersions` above 1 and `ttlSeconds` of
+`createTable` are refused (`leyyo.widecolumn.no-versions`, `no-family-ttl`); give `ttlSeconds` to
+each write instead. `putIf` and `increment` take neither (Cassandra refuses a timestamp on a
+conditional statement). A delete is a tombstone at the time of the delete: a cell written with a
+later timestamp stays. The application's own tables are
 reached with `execute(cql, params?)`, prepared, with `?` and an array or `:name` and an object;
 it is measured (`op` `execute`) and tells an optional connection its state like the row methods;
 it reads every page of the result (5000 rows a page) up to `executeMaxRows` (100 000 by

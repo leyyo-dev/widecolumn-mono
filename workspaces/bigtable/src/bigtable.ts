@@ -1,4 +1,4 @@
-import { closing, transportPolicy } from '@leyyo/core';
+import { closing, logger, transportPolicy } from '@leyyo/core';
 import type { HookSet } from '@leyyo/core';
 import {
   WidecolumnAuthenticationError,
@@ -13,7 +13,10 @@ import {
   type WidecolumnRange,
   type WidecolumnRawCells,
   type WidecolumnRawCheck,
+  type WidecolumnRawFamily,
   type WidecolumnRawRow,
+  type WidecolumnRawVersionedRow,
+  type WidecolumnRawWrite,
   type WidecolumnHook,
   type WidecolumnSettings,
 } from '@leyyo/widecolumn';
@@ -55,8 +58,34 @@ const LOGIN_KEYS = ['authClient', 'credentials', 'keyFilename'] as const;
 /** A filter of `@google-cloud/bigtable`, in its object form. */
 type Filter = Record<string, unknown> | Filter[];
 
-/** The cells of a row as `@google-cloud/bigtable` gives them with `decode: false`. */
-type RowData = Record<string, Record<string, { value: Uint8Array | string | number }[]>>;
+/**
+ * The cells of a row as `@google-cloud/bigtable` gives them with `decode: false`: the versions of
+ * each, the newest first, with their timestamp in microseconds (an int64: a text, a number or a
+ * `Long`).
+ */
+type RowData = Record<
+  string,
+  Record<string, { value: Uint8Array | string | number; timestamp?: unknown }[]>
+>;
+
+/** What a family keeps, read from its garbage collection rule; a field is missing for no limit. */
+interface Kept {
+  readonly maxVersions?: number;
+  readonly ttlSeconds?: number;
+}
+
+/** What the families of a table keep, by name. */
+type KeptByFamily = ReadonlyMap<string, Kept>;
+
+/** A garbage collection rule as the admin API gives it. */
+interface GcRule {
+  readonly maxNumVersions?: number | null;
+  readonly maxAge?: { readonly seconds?: unknown } | null;
+  readonly union?: { readonly rules?: readonly GcRule[] | null } | null;
+  readonly intersection?: unknown;
+}
+
+const log = logger.named('leyyo.widecolumn.WidecolumnBigtable');
 
 /** The gRPC status codes of Google's APIs. */
 const CODES: Readonly<Record<number, WidecolumnErrorClass>> = {
@@ -81,11 +110,26 @@ const RE2_SYNTAX = /[\\^$.|?*+()[\]{}]/g;
  * Google Cloud Bigtable on `@google-cloud/bigtable`:
  * `WidecolumnBigtable.create().configure(WIDECOLUMN_BIGTABLE_CONFIG).attach()` reads
  * `WIDECOLUMN_BIGTABLE_*`, `.configure({ projectId, instanceId })` takes the options. `native` is
- * the instance. Families keep one version of a cell (the garbage collection rule of
- * `createTable`), and reads take the latest one. A `put` is one atomic mutation of the row.
+ * the instance. A `put` is one atomic mutation of the row, with the timestamp given
+ * (`timestampMs`, sent in microseconds) or the client's clock. A family keeps the versions and
+ * the time to live of `createTable` as its garbage collection rule (`versions`, `age`, their
+ * union); Bigtable has no time to live per write (`hasCellTtl` is `false`).
+ *
+ * Bigtable collects garbage when it compacts, up to a week later, so it may still give a version
+ * past the number its family keeps or a cell whose time to live is over. The driver reads the
+ * rules of a table once per connection (the admin API's `GetTable`) and leaves such cells out of
+ * every read (`find`, `findMany`, `scan`, `findVersions`) and of the check of `putIf` and
+ * `deleteIf`, by its own clock; `increment` adds in the database and may still count from a cell
+ * whose time is over. A rule the driver did not write (an intersection, a nested rule) is left to
+ * the database.
  */
 export class WidecolumnBigtable extends WidecolumnBase<Instance, WidecolumnBigtableOptions> {
+  override readonly hasTimestamps = true;
+  override readonly hasVersions = true;
+  override readonly hasFamilyTtl = true;
   private readonly _library: WidecolumnBigtableNative;
+  /** What the families of each table keep, read once per table. */
+  private readonly _kept = new Map<string, Promise<KeptByFamily>>();
 
   /** The setup of a Bigtable connection. */
   static create(name?: string): WidecolumnBigtableSetup {
@@ -199,6 +243,7 @@ export class WidecolumnBigtable extends WidecolumnBase<Instance, WidecolumnBigta
   }
 
   protected async shut(native: Instance): Promise<void> {
+    this._kept.clear();
     await native.bigtable.close();
   }
 
@@ -209,11 +254,19 @@ export class WidecolumnBigtable extends WidecolumnBase<Instance, WidecolumnBigta
   protected async makeTable(
     native: Instance,
     table: string,
-    families: readonly string[],
+    families: readonly WidecolumnRawFamily[],
   ): Promise<void> {
+    this._kept.delete(table);
     try {
       await native.createTable(table, {
-        families: families.map((name) => ({ name, rule: { versions: 1 } })),
+        // A cell goes when it is past the versions or past the age: their union.
+        families: families.map(({ name, maxVersions, ttlSeconds }) => ({
+          name,
+          rule:
+            ttlSeconds === undefined
+              ? { versions: maxVersions }
+              : { versions: maxVersions, age: { seconds: ttlSeconds }, union: true },
+        })),
         ...this._gaxOption(),
       });
     } catch (e) {
@@ -224,6 +277,7 @@ export class WidecolumnBigtable extends WidecolumnBase<Instance, WidecolumnBigta
   }
 
   protected async removeTable(native: Instance, table: string): Promise<void> {
+    this._kept.delete(table);
     try {
       await native.table(table).delete(this._gax);
     } catch (e) {
@@ -239,14 +293,50 @@ export class WidecolumnBigtable extends WidecolumnBase<Instance, WidecolumnBigta
     key: string,
     columns: readonly WidecolumnColumn[],
   ): Promise<WidecolumnRawRow | undefined> {
+    const kept = await this._keptOf(native, table);
     const [rows] = await native.table(table).getRows({
       keys: [key],
-      filter: this._filterOf(columns),
+      filter: this._filterOf(columns, 1),
       decode: false,
       ...this._gaxOption(),
     });
     const row = rows[0];
-    return row === undefined ? undefined : this._rowOf(row);
+    return row === undefined ? undefined : this._rowOf(row, kept);
+  }
+
+  protected async readVersions(
+    native: Instance,
+    table: string,
+    key: string,
+    columns: readonly WidecolumnColumn[],
+    maxVersions: number | undefined,
+  ): Promise<WidecolumnRawVersionedRow | undefined> {
+    const kept = await this._keptOf(native, table);
+    const filter = this._filterOf(columns, maxVersions);
+    const [rows] = await native.table(table).getRows({
+      keys: [key],
+      ...(filter === undefined ? {} : { filter }),
+      decode: false,
+      ...this._gaxOption(),
+    });
+    const row = rows[0];
+    if (row === undefined) {
+      return undefined;
+    }
+    const cells: WidecolumnRawVersionedRow['cells'] = {};
+    for (const [family, qualifiers] of Object.entries(row.data as RowData)) {
+      for (const [qualifier, versions] of Object.entries(qualifiers)) {
+        const live = this._liveOf(versions, kept.get(family));
+        if (live.length > 0) {
+          cells[family] ??= {};
+          cells[family][qualifier] = live.map((v) => ({
+            value: this._bytesOf(v.value),
+            timestampMs: this._msOf(v.timestamp),
+          }));
+        }
+      }
+    }
+    return Object.keys(cells).length === 0 ? undefined : { key, cells };
   }
 
   protected override async readRows(
@@ -255,14 +345,15 @@ export class WidecolumnBigtable extends WidecolumnBase<Instance, WidecolumnBigta
     keys: readonly string[],
     columns: readonly WidecolumnColumn[],
   ): Promise<readonly WidecolumnRawRow[]> {
+    const kept = await this._keptOf(native, table);
     // One ReadRows call with the keys; a key without cells gives no row.
     const [rows] = await native.table(table).getRows({
       keys: [...keys],
-      filter: this._filterOf(columns),
+      filter: this._filterOf(columns, 1),
       decode: false,
       ...this._gaxOption(),
     });
-    return rows.map((r) => this._rowOf(r));
+    return this._rowsOf(rows, kept);
   }
 
   protected async writeRow(
@@ -270,20 +361,22 @@ export class WidecolumnBigtable extends WidecolumnBase<Instance, WidecolumnBigta
     table: string,
     key: string,
     cells: WidecolumnRawCells,
+    write: WidecolumnRawWrite = {},
   ): Promise<void> {
     await native
       .table(table)
-      .mutate({ key, data: this._dataOf(cells), method: 'insert' }, this._gaxOption());
+      .mutate({ key, data: this._dataOf(cells, write), method: 'insert' }, this._gaxOption());
   }
 
   protected override async writeRows(
     native: Instance,
     table: string,
     rows: readonly { readonly key: string; readonly cells: WidecolumnRawCells }[],
+    write: WidecolumnRawWrite = {},
   ): Promise<void> {
     // One MutateRows call; each row's mutation is atomic, the rows are not.
     await native.table(table).mutate(
-      rows.map((r) => ({ key: r.key, data: this._dataOf(r.cells), method: 'insert' })),
+      rows.map((r) => ({ key: r.key, data: this._dataOf(r.cells, write), method: 'insert' })),
       this._gaxOption(),
     );
   }
@@ -296,16 +389,17 @@ export class WidecolumnBigtable extends WidecolumnBase<Instance, WidecolumnBigta
     cells: WidecolumnRawCells,
   ): Promise<boolean> {
     const insert = { method: 'insert', data: this._dataOf(cells) };
+    const filter = this._checkFilterOf(check, await this._keptOf(native, table));
     const row = native.table(table).row(key);
     if (check.value === undefined) {
       // The predicate matches when the cell exists; the cells go in only when it does not.
-      const [matched] = await row.filter(this._checkFilterOf(check), {
+      const [matched] = await row.filter(filter, {
         onNoMatch: [insert],
         ...this._gaxOption(),
       });
       return matched !== true;
     }
-    const [matched] = await row.filter(this._checkFilterOf(check), {
+    const [matched] = await row.filter(filter, {
       onMatch: [insert],
       ...this._gaxOption(),
     });
@@ -372,10 +466,11 @@ export class WidecolumnBigtable extends WidecolumnBase<Instance, WidecolumnBigta
               c.qualifier === undefined ? c.family : `${c.family}:${c.qualifier}`,
             ),
           };
+    const filter = this._checkFilterOf(check, await this._keptOf(native, table));
     const [matched] = await native
       .table(table)
       .row(key)
-      .filter(this._checkFilterOf(check), { onMatch: [remove], ...this._gaxOption() });
+      .filter(filter, { onMatch: [remove], ...this._gaxOption() });
     return matched === true;
   }
 
@@ -406,6 +501,7 @@ export class WidecolumnBigtable extends WidecolumnBase<Instance, WidecolumnBigta
     // `after` becomes one range: after the key, before the first key past the prefix.
     const isRange = start !== undefined || end !== undefined || after !== undefined;
     const last = prefix === undefined ? end : this._after(prefix);
+    const kept = await this._keptOf(native, table);
     const [rows] = await native.table(table).getRows({
       ...(prefix === undefined || after !== undefined ? {} : { prefix }),
       ...(!isRange
@@ -423,11 +519,11 @@ export class WidecolumnBigtable extends WidecolumnBase<Instance, WidecolumnBigta
             ],
           }),
       limit,
-      filter: this._filterOf(columns),
+      filter: this._filterOf(columns, 1),
       decode: false,
       ...this._gaxOption(),
     });
-    return rows.map((r) => this._rowOf(r));
+    return this._rowsOf(rows, kept);
   }
 
   protected errorClassOf(e: unknown): WidecolumnErrorClass | undefined {
@@ -440,11 +536,119 @@ export class WidecolumnBigtable extends WidecolumnBase<Instance, WidecolumnBigta
     return this._gax === undefined ? {} : { gaxOptions: this._gax };
   }
 
-  /** The latest cell of every column, of the columns asked for when there are any. */
-  private _filterOf(columns: readonly WidecolumnColumn[]): Filter {
-    const latest: Filter = { column: { cellLimit: 1 } };
+  /**
+   * What the families of a table keep, from their garbage collection rules: read once per table
+   * and connection with the admin API (`GetTable`), forgotten when the connection creates or drops
+   * the table or closes. A table changed from elsewhere keeps its old rules here until then.
+   * Without the right to read them (`PERMISSION_DENIED`) nothing is known, so the reads give what
+   * the database gives; a warning is logged once per table.
+   */
+  private _keptOf(native: Instance, table: string): Promise<KeptByFamily> {
+    let kept = this._kept.get(table);
+    if (kept === undefined) {
+      kept = this._readKept(native, table);
+      this._kept.set(table, kept);
+      // A failure is not kept: the next read asks again.
+      kept.catch(() => this._kept.delete(table));
+    }
+    return kept;
+  }
+
+  /** Reads the garbage collection rules of a table: the work of `_keptOf`. */
+  private async _readKept(native: Instance, table: string): Promise<KeptByFamily> {
+    const kept = new Map<string, Kept>();
+    try {
+      const [families] = await native.table(table).getFamilies(this._gax);
+      for (const family of families) {
+        const rule = (family.metadata as { gcRule?: GcRule | null } | undefined)?.gcRule;
+        kept.set(family.id, this._keptOfRule(rule));
+      }
+    } catch (e) {
+      if (this._codeOf(e) !== 7) {
+        throw e;
+      }
+      log.warn(
+        'The garbage collection rules of a Bigtable table cannot be read; cells past them may be read until Bigtable compacts',
+        { database: this.name, driver: this.tech, table },
+      );
+    }
+    return kept;
+  }
+
+  /**
+   * What a garbage collection rule keeps: a number of versions, an age, or the union of both (the
+   * rules `createTable` writes). Any other rule (an intersection, a nested one) keeps a cell longer
+   * than its parts say, so it gives no limit here and is left to the database.
+   */
+  private _keptOfRule(rule: GcRule | null | undefined): Kept {
+    if (rule === null || rule === undefined) {
+      return {};
+    }
+    if (typeof rule.maxNumVersions === 'number' && rule.maxNumVersions > 0) {
+      return { maxVersions: rule.maxNumVersions };
+    }
+    if (rule.maxAge !== null && rule.maxAge !== undefined) {
+      const seconds = this._int64Of(rule.maxAge.seconds);
+      return Number.isFinite(seconds) && seconds > 0 ? { ttlSeconds: seconds } : {};
+    }
+    const parts = rule.union?.rules ?? [];
+    if (parts.some((r) => r.union != null || r.intersection != null)) {
+      return {};
+    }
+    const each = parts.map((r) => this._keptOfRule(r));
+    const versions = each.flatMap((k) => (k.maxVersions === undefined ? [] : [k.maxVersions]));
+    const ages = each.flatMap((k) => (k.ttlSeconds === undefined ? [] : [k.ttlSeconds]));
+    return {
+      ...(versions.length === 0 ? {} : { maxVersions: Math.min(...versions) }),
+      ...(ages.length === 0 ? {} : { ttlSeconds: Math.min(...ages) }),
+    };
+  }
+
+  /**
+   * The versions of a cell (the newest first) that its family still keeps now: not past its time
+   * to live by the clock of this process, and at most its number of versions.
+   */
+  private _liveOf<T extends { timestamp?: unknown }>(
+    versions: readonly T[],
+    kept: Kept | undefined,
+  ): readonly T[] {
+    if (kept === undefined) {
+      return versions;
+    }
+    const { maxVersions, ttlSeconds } = kept;
+    const since = ttlSeconds === undefined ? undefined : Date.now() - ttlSeconds * 1000;
+    return versions
+      .filter((v) => since === undefined || this._msOf(v.timestamp) > since)
+      .slice(0, maxVersions);
+  }
+
+  /** A timestamp of the library (microseconds, an int64) in milliseconds. */
+  private _msOf(timestamp: unknown): number {
+    const micros = this._int64Of(timestamp);
+    return Number.isFinite(micros) ? Math.floor(micros / 1000) : 0;
+  }
+
+  /** An int64 of the library as a number: it gives a text, a number or a `Long`; 0 when missing. */
+  private _int64Of(value: unknown): number {
+    if (typeof value === 'number' || typeof value === 'string') {
+      return Number(value);
+    }
+    return typeof value === 'object' && value !== null
+      ? Number((value as { toString(): string }).toString())
+      : 0;
+  }
+
+  /**
+   * The newest `limit` cells of every column (every cell without one), of the columns asked for
+   * when there are any; `undefined` for every cell of every column.
+   */
+  private _filterOf(
+    columns: readonly WidecolumnColumn[],
+    limit: number | undefined,
+  ): Filter | undefined {
+    const latest: Filter[] = limit === undefined ? [] : [{ column: { cellLimit: limit } }];
     if (columns.length === 0) {
-      return latest;
+      return latest[0];
     }
     // A chain is an array; the columns are joined by interleave.
     const each = columns.map(({ family, qualifier }): Filter[] => {
@@ -455,17 +659,27 @@ export class WidecolumnBigtable extends WidecolumnBase<Instance, WidecolumnBigta
     });
     const [first] = each;
     return each.length === 1 && first !== undefined
-      ? [...first, latest]
-      : [{ interleave: each }, latest];
+      ? [...first, ...latest]
+      : [{ interleave: each }, ...latest];
   }
 
-  /** The cells of a write in the form of the library's mutations. */
-  private _dataOf(cells: WidecolumnRawCells): Record<string, Record<string, Buffer>> {
-    const data: Record<string, Record<string, Buffer>> = {};
+  /**
+   * The cells of a write in the form of the library's mutations; with a timestamp, each value
+   * with it in microseconds (without one the library sends the client's clock).
+   */
+  private _dataOf(
+    cells: WidecolumnRawCells,
+    write: WidecolumnRawWrite = {},
+  ): Record<string, Record<string, Buffer | { value: Buffer; timestamp: number }>> {
+    const { timestampMs } = write;
+    const data: Record<string, Record<string, Buffer | { value: Buffer; timestamp: number }>> = {};
     for (const [family, values] of cells) {
       data[family] = {};
       for (const [qualifier, value] of values) {
-        data[family][qualifier] = Buffer.from(value);
+        data[family][qualifier] =
+          timestampMs === undefined
+            ? Buffer.from(value)
+            : { value: Buffer.from(value), timestamp: timestampMs * 1000 };
       }
     }
     return data;
@@ -474,12 +688,17 @@ export class WidecolumnBigtable extends WidecolumnBase<Instance, WidecolumnBigta
   /**
    * The predicate of a conditional write: the latest cell of the checked column, and its value when
    * the check has one. The library escapes a `Buffer` value into an RE2 pattern of its bytes, and
-   * Bigtable matches a value pattern against the whole value.
+   * Bigtable matches a value pattern against the whole value. In a family with a time to live only
+   * a cell still inside it counts, so one not yet collected reads as missing.
    */
-  private _checkFilterOf(check: WidecolumnRawCheck): Filter {
+  private _checkFilterOf(check: WidecolumnRawCheck, kept: KeptByFamily): Filter {
+    const ttlSeconds = kept.get(check.family)?.ttlSeconds;
     const cell: Filter[] = [
       { family: `^${this._literal(check.family)}$` },
       { column: `^${this._literal(check.qualifier)}$` },
+      ...(ttlSeconds === undefined
+        ? []
+        : [{ time: { start: new Date(Date.now() - ttlSeconds * 1000 + 1) } }]),
       { column: { cellLimit: 1 } },
     ];
     return check.value === undefined
@@ -492,18 +711,27 @@ export class WidecolumnBigtable extends WidecolumnBase<Instance, WidecolumnBigta
     return name.replace(RE2_SYNTAX, '\\$&');
   }
 
-  /** A row of the library as a row of the base. */
   /** The first key after every key that starts with `prefix`, as the library builds it. */
   private _after(prefix: string): string {
     const last = prefix.charCodeAt(prefix.length - 1);
     return `${prefix.slice(0, -1)}${String.fromCharCode(last + 1)}`;
   }
 
-  private _rowOf(row: Row): WidecolumnRawRow {
+  /** The rows of the library as rows of the base. */
+  private _rowsOf(rows: readonly Row[], kept: KeptByFamily): WidecolumnRawRow[] {
+    return rows.map((r) => this._rowOf(r, kept));
+  }
+
+  /**
+   * A row of the library as a row of the base: the latest live value of each cell. A row whose
+   * cells are all past their time keeps its key and no cells, so a page of a scan still counts
+   * the rows the database gave; the base leaves a row without cells out.
+   */
+  private _rowOf(row: Row, kept: KeptByFamily): WidecolumnRawRow {
     const cells: Record<string, Record<string, Uint8Array>> = {};
     for (const [family, qualifiers] of Object.entries(row.data as RowData)) {
       for (const [qualifier, versions] of Object.entries(qualifiers)) {
-        const value = versions[0]?.value;
+        const value = this._liveOf(versions, kept.get(family))[0]?.value;
         if (value === undefined) {
           continue;
         }

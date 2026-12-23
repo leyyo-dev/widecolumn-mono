@@ -5,6 +5,7 @@ import { DeveloperError } from '@leyyo/core';
 import {
   MAX_FIND_MANY_KEYS,
   MAX_PUT_MANY_ROWS,
+  MAX_TTL_SECONDS,
   widecolumnCounter,
   WidecolumnQueryError,
   WidecolumnUnavailableError,
@@ -27,13 +28,19 @@ export interface WidecolumnSuiteTarget {
 /**
  * The behaviour every wide-column driver must have: `widecolumnSuite(2, { attach })`. The suite
  * opens the connection, works on tables of its own (families `profile` and `stats`), drops them
- * and closes the connection at the end. The scan tests run only where `hasScan` is `true`.
+ * and closes the connection at the end. The scan tests run only where `hasScan` is `true`. The
+ * tests of timestamps, versions and time to live check the feature where the connection says it
+ * has it (`hasTimestamps`, `hasVersions`, `hasCellTtl`, `hasFamilyTtl`), and that it is refused
+ * with its developer error where not; the test of a time to live per write waits for it (about
+ * 3 seconds).
  */
 export function widecolumnSuite(_file: number, target: WidecolumnSuiteTarget): void {
   const suffix = `${String(process.pid)}${String(Date.now())}`;
   // Letters and digits only: the one form every database takes for a table name.
   const table = `leyyosuite${suffix}`;
   const scanned = `leyyoscan${suffix}`;
+  const versioned = `leyyoversions${suffix}`;
+  const expiring = `leyyoexpiring${suffix}`;
   const timeoutMs = target.timeoutMs ?? 30_000;
   let db: WidecolumnBase;
 
@@ -56,6 +63,8 @@ export function widecolumnSuite(_file: number, target: WidecolumnSuiteTarget): v
     if ((db as WidecolumnBase | undefined)?.isConnected === true) {
       await db.dropTable(table);
       await db.dropTable(scanned);
+      await db.dropTable(versioned);
+      await db.dropTable(expiring);
       await db.close();
     }
   }, timeoutMs);
@@ -552,6 +561,244 @@ export function widecolumnSuite(_file: number, target: WidecolumnSuiteTarget): v
           await codeOf(db.increment(table, 'x', 'stats:visits', 1.5)),
           'leyyo.widecolumn.invalid-increment',
         );
+      },
+    );
+  });
+
+  describe(`timestamps, versions and time to live`, () => {
+    const codeOf = async (work: Promise<unknown>): Promise<unknown> => {
+      try {
+        await work;
+        return undefined;
+      } catch (e) {
+        return e instanceof DeveloperError ? e.code : e;
+      }
+    };
+    // Whole seconds in the past, so no database rounds it.
+    const at = Math.floor(Date.now() / 1000) * 1000 - 600_000;
+
+    test('10.1')(
+      `[widecolumn-t172] a write takes a timestamp and findVersions gives it back; a database without timestamps refuses both`,
+      async () => {
+        if (!db.hasTimestamps) {
+          assert.equal(
+            await codeOf(db.put(table, 'ts-1', { profile: { name: 'Ada' } }, { timestampMs: at })),
+            'leyyo.widecolumn.no-timestamps',
+          );
+          assert.equal(
+            await codeOf(db.findVersions(table, 'ts-1')),
+            'leyyo.widecolumn.no-timestamps',
+          );
+          assert.equal(await db.find(table, 'ts-1'), undefined);
+          return;
+        }
+        await db.put(
+          table,
+          'ts-1',
+          { profile: { name: 'Ada' }, stats: { visits: '3' } },
+          { timestampMs: at },
+        );
+        testMatch.same(await db.findVersions(table, 'ts-1'), {
+          key: 'ts-1',
+          cells: {
+            profile: { name: [{ value: 'Ada', timestampMs: at }] },
+            stats: { visits: [{ value: '3', timestampMs: at }] },
+          },
+        });
+        testMatch.same(
+          await db.findVersions(table, 'ts-1', { columns: ['stats:visits'], as: 'bytes' }),
+          {
+            key: 'ts-1',
+            cells: { stats: { visits: [{ value: Uint8Array.from([51]), timestampMs: at }] } },
+          },
+        );
+        assert.equal(await db.findVersions(table, 'ts-missing'), undefined);
+        // Without a timestamp, the time of the write (the clocks of a container may differ a bit).
+        await db.putMany(table, [{ key: 'ts-2', cells: { profile: { name: 'Bob' } } }]);
+        const row = await db.findVersions(table, 'ts-2');
+        const written = row?.cells['profile']?.['name']?.[0]?.timestampMs ?? 0;
+        assert.ok(Math.abs(written - Date.now()) < 300_000, String(written));
+      },
+    );
+
+    test('10.2')(
+      `[widecolumn-t173] the newest timestamp is the value: a write with an older one never replaces it`,
+      async (ctx) => {
+        if (!db.hasTimestamps) {
+          ctx.skip();
+          return;
+        }
+        await db.put(table, 'ts-3', { profile: { name: 'now' } }, { timestampMs: at });
+        await db.put(table, 'ts-3', { profile: { name: 'late' } }, { timestampMs: at - 1000 });
+        testMatch.same((await db.find(table, 'ts-3'))?.cells, { profile: { name: 'now' } });
+        await db.putMany(table, [{ key: 'ts-3', cells: { profile: { name: 'next' } } }], {
+          timestampMs: at + 1000,
+        });
+        testMatch.same(await db.findVersions(table, 'ts-3'), {
+          key: 'ts-3',
+          cells: { profile: { name: [{ value: 'next', timestampMs: at + 1000 }] } },
+        });
+      },
+    );
+
+    test('10.3')(
+      `[widecolumn-t174] a family keeps its newest versions, the newest first; a database of one version refuses more`,
+      async () => {
+        if (!db.hasVersions) {
+          assert.equal(
+            await codeOf(db.createTable(versioned, [{ name: 'log', maxVersions: 3 }])),
+            'leyyo.widecolumn.no-versions',
+          );
+          return;
+        }
+        await db.createTable(versioned, [{ name: 'log', maxVersions: 3 }, 'profile']);
+        for (const n of [1, 2, 3, 4]) {
+          await db.put(
+            versioned,
+            'k',
+            { log: { line: `v${String(n)}` }, profile: { name: `n${String(n)}` } },
+            { timestampMs: at + n * 1000 },
+          );
+        }
+        testMatch.same((await db.find(versioned, 'k'))?.cells, {
+          log: { line: 'v4' },
+          profile: { name: 'n4' },
+        });
+        testMatch.same((await db.findVersions(versioned, 'k'))?.cells, {
+          log: {
+            line: [
+              { value: 'v4', timestampMs: at + 4000 },
+              { value: 'v3', timestampMs: at + 3000 },
+              { value: 'v2', timestampMs: at + 2000 },
+            ],
+          },
+          profile: { name: [{ value: 'n4', timestampMs: at + 4000 }] },
+        });
+        const two = await db.findVersions(versioned, 'k', { columns: ['log'], maxVersions: 2 });
+        testMatch.same(
+          two?.cells['log']?.['line']?.map((v) => v.value),
+          ['v4', 'v3'],
+        );
+        // A write with the timestamp of a version replaces that version.
+        await db.put(versioned, 'k', { log: { line: 'v3b' } }, { timestampMs: at + 3000 });
+        const replaced = await db.findVersions(versioned, 'k', { columns: ['log:line'] });
+        testMatch.same(
+          replaced?.cells['log']?.['line']?.map((v) => v.value),
+          ['v4', 'v3b', 'v2'],
+        );
+        // A delete removes every version.
+        await db.delete(versioned, 'k', ['log:line']);
+        assert.equal(await db.findVersions(versioned, 'k', { columns: ['log'] }), undefined);
+        testMatch.same((await db.find(versioned, 'k'))?.cells, { profile: { name: 'n4' } });
+      },
+    );
+
+    test('10.4')(
+      `[widecolumn-t175] a write with a time to live is gone when it is over; a database without one per write refuses it`,
+      async () => {
+        if (!db.hasCellTtl) {
+          assert.equal(
+            await codeOf(db.put(table, 'ttl-1', { profile: { name: 'x' } }, { ttlSeconds: 60 })),
+            'leyyo.widecolumn.no-cell-ttl',
+          );
+          assert.equal(await db.find(table, 'ttl-1'), undefined);
+          return;
+        }
+        await db.put(table, 'ttl-1', { stats: { visits: '1' } });
+        await db.put(table, 'ttl-1', { profile: { name: 'short' } }, { ttlSeconds: 2 });
+        await db.put(table, 'ttl-2', { profile: { name: 'long' } }, { ttlSeconds: 3600 });
+        testMatch.same((await db.find(table, 'ttl-1'))?.cells, {
+          profile: { name: 'short' },
+          stats: { visits: '1' },
+        });
+        await new Promise((resolve) => setTimeout(resolve, 3200));
+        testMatch.same((await db.find(table, 'ttl-1'))?.cells, { stats: { visits: '1' } });
+        assert.equal(await db.find(table, 'ttl-1', { columns: ['profile'] }), undefined);
+        testMatch.same((await db.find(table, 'ttl-2'))?.cells, { profile: { name: 'long' } });
+      },
+    );
+
+    test('10.5')(
+      `[widecolumn-t176] a family with a time to live never gives a cell older than it; a database without one per family refuses it`,
+      async () => {
+        if (!db.hasFamilyTtl) {
+          assert.equal(
+            await codeOf(db.createTable(expiring, [{ name: 'session', ttlSeconds: 3600 }])),
+            'leyyo.widecolumn.no-family-ttl',
+          );
+          return;
+        }
+        await db.createTable(expiring, [{ name: 'session', ttlSeconds: 3600 }, 'profile']);
+        const now = Date.now();
+        // Two hours old in a family of one hour: past its time from the start.
+        await db.put(
+          expiring,
+          'old',
+          { session: { token: 'gone' }, profile: { name: 'kept' } },
+          { timestampMs: now - 7_200_000 },
+        );
+        await db.put(
+          expiring,
+          'new',
+          { session: { token: 'here' } },
+          { timestampMs: now - 60_000 },
+        );
+        testMatch.same((await db.find(expiring, 'old'))?.cells, { profile: { name: 'kept' } });
+        testMatch.same((await db.find(expiring, 'new'))?.cells, { session: { token: 'here' } });
+        assert.equal(await db.findVersions(expiring, 'old', { columns: ['session'] }), undefined);
+        testMatch.same(
+          [...(await db.findMany(expiring, ['old', 'new'], { columns: ['session'] })).keys()],
+          ['new'],
+        );
+        if (db.hasScan) {
+          testMatch.same(
+            (await db.scan(expiring, { columns: ['session'] })).map((r) => r.key),
+            ['new'],
+          );
+        }
+        // A cell past its time counts as missing for a check.
+        assert.equal(
+          await db.putIf(
+            expiring,
+            'old',
+            { column: 'session:token', value: undefined },
+            { session: { token: 'again' } },
+          ),
+          true,
+        );
+        testMatch.same((await db.find(expiring, 'old', { columns: ['session'] }))?.cells, {
+          session: { token: 'again' },
+        });
+      },
+    );
+
+    test('10.6')(
+      `[widecolumn-t177] a time to live of 0, a fraction, a timestamp below 1 or no versions is a developer error on every database`,
+      async () => {
+        const cells = { profile: { name: 'x' } };
+        for (const ttlSeconds of [0, -1, 1.5, MAX_TTL_SECONDS + 1]) {
+          assert.equal(
+            await codeOf(db.put(table, 'bad', cells, { ttlSeconds })),
+            'leyyo.widecolumn.invalid-ttl',
+          );
+          assert.equal(
+            await codeOf(db.createTable(expiring, [{ name: 'session', ttlSeconds }])),
+            'leyyo.widecolumn.invalid-ttl',
+          );
+        }
+        for (const timestampMs of [0, -1, 1.5, Number.NaN]) {
+          assert.equal(
+            await codeOf(db.putMany(table, [{ key: 'bad', cells }], { timestampMs })),
+            'leyyo.widecolumn.invalid-timestamp',
+          );
+        }
+        for (const maxVersions of [0, 1.5]) {
+          assert.equal(
+            await codeOf(db.createTable(versioned, [{ name: 'log', maxVersions }])),
+            'leyyo.widecolumn.invalid-versions',
+          );
+        }
+        assert.equal(await db.find(table, 'bad'), undefined);
       },
     );
   });

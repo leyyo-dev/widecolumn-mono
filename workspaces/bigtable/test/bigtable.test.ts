@@ -1,6 +1,6 @@
 import { afterEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { config, envSource, registry, Sealed } from '@leyyo/core';
+import { config, envSource, Logger, registry, Sealed } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   WidecolumnAuthenticationError,
@@ -74,6 +74,138 @@ describe('Bigtable without a server', () => {
     assert.ok(db.mapError(new Error('plain')) instanceof WidecolumnDatabaseError);
     const partial = Object.assign(new Error('partial'), { errors: [{ code: 5 }] });
     assert.ok(db.mapError(partial) instanceof WidecolumnQueryError);
+  });
+});
+
+describe('Bigtable garbage not yet collected', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  /** A version as the library gives it: the value and the timestamp in microseconds, as a text. */
+  const version = (text: string, timestampMs: number): { value: Buffer; timestamp: string } => ({
+    value: Buffer.from(text),
+    timestamp: String(timestampMs * 1000),
+  });
+
+  /** An open connection over a fake instance: the rules of its families and the row it gives. */
+  const openedOver = async (
+    name: string,
+    getFamilies: () => Promise<unknown>,
+    data: () => unknown,
+  ): Promise<{ db: WidecolumnBigtable; asked: { families: number; filters: unknown[] } }> => {
+    const asked = { families: 0, filters: [] as unknown[] };
+    const table = {
+      getFamilies: () => {
+        asked.families++;
+        return getFamilies();
+      },
+      getRows: () => Promise.resolve([[{ id: 'k', data: data() }]]),
+      row: () => ({
+        filter: (filter: unknown) => {
+          asked.filters.push(filter);
+          return Promise.resolve([true]);
+        },
+      }),
+    };
+    const instance = { table: () => table, bigtable: { close: () => Promise.resolve() } };
+    vi.spyOn(
+      WidecolumnBigtable.prototype as unknown as { open: () => Promise<unknown> },
+      'open',
+    ).mockResolvedValue(instance);
+    const db = WidecolumnBigtable.create(name)
+      .configure({ projectId: 'velo', instanceId: 'rides' })
+      .attach();
+    await db.connect();
+    return { db, asked };
+  };
+
+  test('[widecolumn-t180] leaves out versions past the family rule and cells past its age, from rules read once', async () => {
+    const now = Date.now();
+    const { db, asked } = await openedOver(
+      'gc',
+      () =>
+        Promise.resolve([
+          [
+            {
+              id: 'log',
+              metadata: {
+                gcRule: {
+                  union: { rules: [{ maxAge: { seconds: '3600' } }, { maxNumVersions: 2 }] },
+                },
+              },
+            },
+            { id: 'one', metadata: { gcRule: { maxNumVersions: 1 } } },
+            { id: 'aged', metadata: { gcRule: { maxAge: { seconds: '60' } } } },
+            // A rule the driver does not write: left to the database.
+            { id: 'both', metadata: { gcRule: { intersection: { rules: [] } } } },
+          ],
+        ]),
+      () => ({
+        log: {
+          q: [
+            version('c', now - 1000),
+            version('b', now - 2000),
+            version('a', now - 3000),
+            version('expired', now - 7_200_000),
+          ],
+        },
+        one: { q: [version('new', now - 1000), version('old', now - 2000)] },
+        aged: { q: [version('gone', now - 120_000)] },
+        both: { q: [version('y', now - 1000), version('x', now - 99_000_000)] },
+      }),
+    );
+    const found = await db.findVersions('rides', 'k');
+    const valuesOf = (family: string): string[] | undefined =>
+      found?.cells[family]?.['q']?.map((v) => v.value);
+    testMatch.same(valuesOf('log'), ['c', 'b']);
+    testMatch.same(valuesOf('one'), ['new']);
+    assert.equal(found?.cells['aged'], undefined);
+    testMatch.same(valuesOf('both'), ['y', 'x']);
+    assert.equal(found?.cells['log']?.['q']?.[0]?.timestampMs, now - 1000);
+    // The latest value of a read is the newest live one; a cell past its age is no cell.
+    testMatch.same((await db.find('rides', 'k'))?.cells, {
+      log: { q: 'c' },
+      one: { q: 'new' },
+      both: { q: 'y' },
+    });
+    assert.equal(await db.find('rides', 'k', { columns: ['aged'] }), undefined);
+    // A check in a family with an age looks only at cells inside it.
+    await db.putIf('rides', 'k', { column: 'aged:q', value: undefined }, { aged: { q: 'v' } });
+    await db.putIf('rides', 'k', { column: 'one:q', value: undefined }, { one: { q: 'v' } });
+    const [aged, one] = asked.filters as Record<string, unknown>[][];
+    assert.equal(
+      aged?.some((f) => 'time' in f),
+      true,
+    );
+    assert.equal(
+      one?.some((f) => 'time' in f),
+      false,
+    );
+    assert.equal(asked.families, 1);
+    await db.close();
+  });
+
+  test('[widecolumn-t183] without the right to read the rules it warns once and gives what the database gives', async () => {
+    const warn = vi.fn();
+    vi.spyOn(Logger.prototype as unknown as Record<'warn', unknown>, 'warn', 'get').mockReturnValue(
+      warn,
+    );
+    const now = Date.now();
+    const { db, asked } = await openedOver(
+      'denied',
+      () => Promise.reject(Object.assign(new Error('denied'), { code: 7 })),
+      () => ({ log: { q: [version('b', now - 1000), version('a', now - 2000)] } }),
+    );
+    const found = await db.findVersions('rides', 'k');
+    testMatch.same(
+      found?.cells['log']?.['q']?.map((v) => v.value),
+      ['b', 'a'],
+    );
+    await db.find('rides', 'k');
+    assert.equal(asked.families, 1);
+    assert.equal(warn.mock.calls.length, 1);
+    await db.close();
   });
 });
 

@@ -58,7 +58,7 @@ need no Vitest (memory drivers and helpers) stay in `@leyyo/widecolumn/testing`.
 
 ## Exports
 
-- `widecolumnSuite`: the behaviour every wide-column driver must have; it works on tables of its own and drops them; the scan tests run only where `hasScan` is `true`.
+- `widecolumnSuite`: the behaviour every wide-column driver must have; it works on tables of its own and drops them; the scan tests run only where `hasScan` is `true`; timestamps, versions and time to live are checked where the connection has them (`hasTimestamps`, `hasVersions`, `hasCellTtl`, `hasFamilyTtl`) and their refusal where not (the test of a time to live per write waits about 3 seconds).
 
 Types:
 

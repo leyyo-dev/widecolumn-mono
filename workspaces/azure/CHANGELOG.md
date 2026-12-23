@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.27 (2026-12-23)
+
+widecolumn: timestamps and versions of a cell (findVersions, maxVersions) and a time to live per write or per family, refused clearly where a database lacks them (widecolumn-1, widecolumn-2)
+
 ## 2.0.26 (2026-12-16)
 
 Errors about a connection carry connection, driver and op (dsr.10.4)

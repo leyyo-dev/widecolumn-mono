@@ -87,7 +87,14 @@ describe('tables', () => {
     await db.createTable('users', ['profile', 'stats', 'profile']);
     await db.dropTable('users');
     testMatch.same(db.native.calls, [
-      { op: 'makeTable', table: 'users', families: ['profile', 'stats'] },
+      {
+        op: 'makeTable',
+        table: 'users',
+        families: [
+          { name: 'profile', maxVersions: 1 },
+          { name: 'stats', maxVersions: 1 },
+        ],
+      },
       { op: 'removeTable', table: 'users' },
     ]);
   });
@@ -111,6 +118,93 @@ describe('tables', () => {
       'leyyo.widecolumn.invalid-table',
     );
     testMatch.same(db.native.calls, []);
+  });
+});
+
+describe('timestamps, versions and time to live', () => {
+  test('[widecolumn-t178] a driver without a feature refuses it by name and is never called', async () => {
+    const db = await opened();
+    assert.equal(db.hasTimestamps || db.hasVersions || db.hasCellTtl || db.hasFamilyTtl, false);
+    const cells = { f: { q: 'v' } };
+    const cases: [string, Promise<unknown>][] = [
+      ['no-timestamps', db.put('t', 'k', cells, { timestampMs: 1000 })],
+      ['no-timestamps', db.putMany('t', [{ key: 'k', cells }], { timestampMs: 1000 })],
+      ['no-timestamps', db.findVersions('t', 'k')],
+      ['no-cell-ttl', db.put('t', 'k', cells, { ttlSeconds: 60 })],
+      ['no-versions', db.createTable('t', [{ name: 'f', maxVersions: 2 }])],
+      ['no-family-ttl', db.createTable('t', [{ name: 'f', ttlSeconds: 60 }])],
+    ];
+    for (const [code, work] of cases) {
+      const error = await testTool.rejectionOf(work);
+      assert.ok(error instanceof DeveloperError, code);
+      assert.equal(error.code, `leyyo.widecolumn.${code}`);
+      testMatch.like(error.params, { connection: 'main', driver: 'fake' });
+      assert.match(String(error.params['fix']), /\S/);
+    }
+    // One version and no time to live is what every driver has.
+    await db.createTable('t', [{ name: 'f', maxVersions: 1 }]);
+    testMatch.same(db.native.calls, [
+      { op: 'makeTable', table: 't', families: [{ name: 'f', maxVersions: 1 }] },
+    ]);
+  });
+
+  test('[widecolumn-t179] passes the families, the write options and maxVersions checked; gives versions the newest first, cut and filtered', async () => {
+    const db = FakeDatabase.create('all').configure({}).native({ hasAll: true }).attach();
+    await db.connect();
+    await db.createTable('t', [
+      'plain',
+      { name: 'log', maxVersions: 3, ttlSeconds: 60 },
+      { name: 'log', maxVersions: 3, ttlSeconds: 60 },
+    ]);
+    await db.put('t', 'k', { log: { q: 'v' } }, { timestampMs: 5, ttlSeconds: 9 });
+    await db.put('t', 'k', { log: { q: 'v' } });
+    testMatch.like(db.native.calls, [
+      {
+        op: 'makeTable',
+        families: [
+          { name: 'plain', maxVersions: 1 },
+          { name: 'log', maxVersions: 3, ttlSeconds: 60 },
+        ],
+      },
+      { op: 'writeRow', write: { timestampMs: 5, ttlSeconds: 9 } },
+      { op: 'writeRow' },
+    ]);
+    assert.equal('write' in (db.native.calls.at(-1) ?? {}), false);
+    assert.equal(
+      await testTool.rejectionCodeOf(
+        db.createTable('t', [{ name: 'log', maxVersions: 2 }, { name: 'log' }]),
+      ),
+      'leyyo.widecolumn.invalid-family',
+    );
+    assert.equal(
+      await testTool.rejectionCodeOf(db.findVersions('t', 'k', { maxVersions: 0 })),
+      'leyyo.widecolumn.invalid-versions',
+    );
+    const version = (text: string, timestampMs: number) => ({ value: bytes(text), timestampMs });
+    db.native.next = {
+      key: 'k',
+      cells: {
+        log: { q: [version('a', 1), version('c', 3), version('b', 2)], empty: [] },
+        other: { q: [version('x', 1)] },
+      },
+    };
+    testMatch.same(await db.findVersions('t', 'k', { columns: ['log'], maxVersions: 2 }), {
+      key: 'k',
+      cells: {
+        log: {
+          q: [
+            { value: 'c', timestampMs: 3 },
+            { value: 'b', timestampMs: 2 },
+          ],
+        },
+      },
+    });
+    testMatch.like(db.native.calls.at(-1), {
+      op: 'readVersions',
+      columns: [{ family: 'log' }],
+      maxVersions: 2,
+    });
+    assert.equal(await db.findVersions('t', 'missing'), undefined);
   });
 });
 

@@ -84,8 +84,22 @@ still checked at start. `eager: true` (`WIDECOLUMN_BIGTABLE_EAGER`, `WIDECOLUMN_
 named connection, or `WIDECOLUMN_EAGER` for every connection) opens it at bootstrap (see "When
 a connection opens" of `@leyyo/widecolumn`).
 
-`createTable` sets one version per family, reads take the latest cell, a `put` is one atomic
-mutation of the row. `timeoutMs` is the gax `timeout` of every call (5 minutes when missing, none with `0`). `native` is the `Instance`.
+Reads take the latest cell, a `put` is one atomic mutation of the row. A write takes a timestamp
+(`timestampMs`, sent in microseconds; the client's clock without one) and `findVersions` reads the
+versions back; a family keeps the `maxVersions` (1 by default) and the `ttlSeconds` of
+`createTable` as its garbage collection rule (`versions`, or the union of `versions` and `age`).
+Bigtable has no time to live per write: `ttlSeconds` of `put` is refused
+(`leyyo.widecolumn.no-cell-ttl`, `hasCellTtl` is `false`).
+
+Bigtable collects garbage when it compacts, up to a week later, and may still give a version past
+the number its family keeps or a cell past its age. The driver reads the rules of a table once per
+connection (the admin API's `GetTable`, so the principal needs `bigtable.tables.get`) and leaves
+such cells out of `find`, `findMany`, `scan` and `findVersions`, by the clock of the process; in
+`putIf` and `deleteIf` a cell past its age counts as missing (widecolumn-t180). `increment` adds in
+the database and may still count from such a cell. A rule the driver did not write (an
+intersection, a nested rule) is left to the database, and so is a table whose rules the principal
+may not read: a warning is logged once and the reads give what Bigtable gives (widecolumn-t183).
+A table changed from outside keeps its old rules in the connection until it closes. `timeoutMs` is the gax `timeout` of every call (5 minutes when missing, none with `0`). `native` is the `Instance`.
 
 ## Transport security
 

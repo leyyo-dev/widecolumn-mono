@@ -13,7 +13,10 @@ import {
   type WidecolumnRange,
   type WidecolumnRawCells,
   type WidecolumnRawCheck,
+  type WidecolumnRawFamily,
   type WidecolumnRawRow,
+  type WidecolumnRawVersionedRow,
+  type WidecolumnRawWrite,
   type WidecolumnHook,
   type WidecolumnSettings,
 } from '@leyyo/widecolumn';
@@ -48,6 +51,9 @@ interface HbaseRow {
 interface HbaseCellSet {
   readonly Row?: readonly HbaseRow[];
 }
+
+/** Every version a family keeps: the most the REST server's `v` takes (a Java `int`). */
+const ALL_VERSIONS = 2_147_483_647;
 
 /** The schema of a table in the REST server's JSON. */
 interface HbaseSchema {
@@ -91,8 +97,12 @@ const JSON_HEADERS = { Accept: 'application/json', 'Content-Type': 'application/
  * Apache HBase over its REST server (Stargate), through the `HttpClient` of `@leyyo/http`:
  * `WidecolumnHbase.create().configure(WIDECOLUMN_HBASE_CONFIG).attach()` reads `WIDECOLUMN_HBASE_*`,
  * `.configure({ url })` takes the options. The application attaches an
- * http-client provider (`@leyyo/http-axios`). Families keep one version of a cell (the schema of
- * `createTable`); a `put` is one atomic mutation of the row. `putIf` and `deleteIf` are the REST
+ * http-client provider (`@leyyo/http-axios`). A `put` is one atomic mutation of the row, with the
+ * timestamp given (`timestampMs`, the `timestamp` of each cell) or the region server's clock. A
+ * family keeps the versions and the time to live of `createTable` (`VERSIONS` and `TTL` of its
+ * schema); HBase itself leaves versions past the number and cells past the time out of every
+ * read, so the driver filters nothing. `findVersions` reads with `?v=`. The REST server has no time
+ * to live per write (`hasCellTtl` is `false`). `putIf` and `deleteIf` are the REST
  * server's check-and-put and check-and-delete (`PUT /<table>/<row>?check=put|delete`, the last cell
  * of the cell set is the cell to compare), atomic on the region server. A cell that must be missing
  * is checked with an empty value, which HBase reads as "missing or empty": a cell that holds empty
@@ -103,6 +113,10 @@ export class WidecolumnHbase extends WidecolumnBase<
   WidecolumnHbaseOptions,
   WidecolumnHbaseConf
 > {
+  override readonly hasTimestamps = true;
+  override readonly hasVersions = true;
+  override readonly hasFamilyTtl = true;
+
   /** The setup of an HBase connection. */
   static create(name?: string): WidecolumnHbaseSetup {
     return new WidecolumnHbaseSetup(
@@ -165,7 +179,7 @@ export class WidecolumnHbase extends WidecolumnBase<
   protected async makeTable(
     native: HttpClient,
     table: string,
-    families: readonly string[],
+    families: readonly WidecolumnRawFamily[],
   ): Promise<void> {
     if (await this._hasTable(native, table)) {
       return;
@@ -174,7 +188,11 @@ export class WidecolumnHbase extends WidecolumnBase<
       `${this._table(table)}/schema`,
       {
         name: this._qualified(table),
-        ColumnSchema: families.map((name) => ({ name, VERSIONS: '1' })),
+        ColumnSchema: families.map(({ name, maxVersions, ttlSeconds }) => ({
+          name,
+          VERSIONS: String(maxVersions),
+          ...(ttlSeconds === undefined ? {} : { TTL: String(ttlSeconds) }),
+        })),
       },
       { headers: JSON_HEADERS },
     );
@@ -205,13 +223,56 @@ export class WidecolumnHbase extends WidecolumnBase<
     }
   }
 
+  /**
+   * The versions of the cells of a row, `?v=` of the REST server: at most `maxVersions` of a cell,
+   * every version its family keeps without one.
+   */
+  protected async readVersions(
+    native: HttpClient,
+    table: string,
+    key: string,
+    columns: readonly WidecolumnColumn[],
+    maxVersions: number | undefined,
+  ): Promise<WidecolumnRawVersionedRow | undefined> {
+    const path = `${this._table(table)}/${this._segment(key)}${this._columnPath(columns)}`;
+    let cellSet: HbaseCellSet | undefined;
+    try {
+      const response = await native.get<HbaseCellSet | undefined>(path, {
+        headers: JSON_HEADERS,
+        query: { v: String(Math.min(maxVersions ?? ALL_VERSIONS, ALL_VERSIONS)) },
+      });
+      cellSet = response.body;
+    } catch (e) {
+      // 404 is a missing row, or a missing table, which is an error.
+      if (this._statusOf(e) === 404 && (await this._hasTable(native, table))) {
+        return undefined;
+      }
+      throw e;
+    }
+    const cells: WidecolumnRawVersionedRow['cells'] = {};
+    for (const cell of cellSet?.Row?.[0]?.Cell ?? []) {
+      const column = new TextDecoder().decode(this._bytes(cell.column));
+      const at = column.indexOf(':');
+      const family = column.slice(0, at);
+      cells[family] ??= {};
+      (cells[family][column.slice(at + 1)] ??= []).push({
+        value: this._bytes(cell.$),
+        timestampMs: cell.timestamp ?? 0,
+      });
+    }
+    return Object.keys(cells).length === 0 ? undefined : { key, cells };
+  }
+
   protected async writeRow(
     native: HttpClient,
     table: string,
     key: string,
     cells: WidecolumnRawCells,
+    write: WidecolumnRawWrite = {},
   ): Promise<void> {
-    const body: HbaseCellSet = { Row: [{ key: this._base64(key), Cell: this._cellsOf(cells) }] };
+    const body: HbaseCellSet = {
+      Row: [{ key: this._base64(key), Cell: this._cellsOf(cells, write) }],
+    };
     await native.put(`${this._table(table)}/${this._segment(key)}`, body, {
       headers: JSON_HEADERS,
     });
@@ -221,10 +282,11 @@ export class WidecolumnHbase extends WidecolumnBase<
     native: HttpClient,
     table: string,
     rows: readonly { readonly key: string; readonly cells: WidecolumnRawCells }[],
+    write: WidecolumnRawWrite = {},
   ): Promise<void> {
     // One cell set of many rows; the REST server takes the keys from the body, not the path.
     const body: HbaseCellSet = {
-      Row: rows.map((r) => ({ key: this._base64(r.key), Cell: this._cellsOf(r.cells) })),
+      Row: rows.map((r) => ({ key: this._base64(r.key), Cell: this._cellsOf(r.cells, write) })),
     };
     await native.put(`${this._table(table)}/${this._segment('multi-row')}`, body, {
       headers: JSON_HEADERS,
@@ -404,12 +466,14 @@ export class WidecolumnHbase extends WidecolumnBase<
     return (response.body?.ColumnSchema ?? []).map((c) => c.name);
   }
 
-  /** The cells of a row as the REST server's JSON. */
-  private _cellsOf(cells: WidecolumnRawCells): HbaseCell[] {
+  /** The cells of a row as the REST server's JSON, each with the timestamp of the write if any. */
+  private _cellsOf(cells: WidecolumnRawCells, write: WidecolumnRawWrite = {}): HbaseCell[] {
+    const { timestampMs } = write;
     const cell: HbaseCell[] = [];
     for (const [family, values] of cells) {
       for (const [qualifier, value] of values) {
-        cell.push(this._cellOf(family, qualifier, value));
+        const one = this._cellOf(family, qualifier, value);
+        cell.push(timestampMs === undefined ? one : { ...one, timestamp: timestampMs });
       }
     }
     return cell;

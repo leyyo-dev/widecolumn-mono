@@ -98,6 +98,59 @@ describe.skipIf(url !== undefined)('HBase on a fake REST server', () => {
       assert.ok(!headers.includes('correlation-id'));
     });
 
+    test('[widecolumn-t181] sends VERSIONS and TTL in the schema, the timestamp in each cell, and asks for versions with v', async () => {
+      const db = WidecolumnHbase.create('versions')
+        .configure({ url: 'https://hbase:8080' })
+        .attach();
+      await db.connect();
+      testMatch.same(
+        [db.hasTimestamps, db.hasVersions, db.hasCellTtl, db.hasFamilyTtl],
+        [true, true, false, true],
+      );
+      await db.createTable('v', ['f', { name: 'log', maxVersions: 3, ttlSeconds: 86_400 }]);
+      const now = Date.now();
+      await db.putMany('v', [{ key: 'k', cells: { log: { q: 'a' } } }], { timestampMs: now - 2 });
+      await db.put('v', 'k', { log: { q: 'b' } }, { timestampMs: now - 1 });
+      await db.put('v', 'k', { f: { q: 'c' } });
+      const bodyOf = (index: number): unknown =>
+        JSON.parse(new TextDecoder().decode(server.sent.at(index)?.body));
+      const sent = server.sent.length;
+      testMatch.same(bodyOf(sent - 4), {
+        name: 'v',
+        ColumnSchema: [
+          { name: 'f', VERSIONS: '1' },
+          { name: 'log', VERSIONS: '3', TTL: '86400' },
+        ],
+      });
+      const column = Buffer.from('log:q').toString('base64');
+      const key = Buffer.from('k').toString('base64');
+      testMatch.same(bodyOf(sent - 3), {
+        Row: [{ key, Cell: [{ column, $: 'YQ==', timestamp: now - 2 }] }],
+      });
+      testMatch.same(bodyOf(sent - 2), {
+        Row: [{ key, Cell: [{ column, $: 'Yg==', timestamp: now - 1 }] }],
+      });
+      // Without a timestamp none is sent: the region server sets it.
+      testMatch.same(bodyOf(sent - 1), {
+        Row: [{ key, Cell: [{ column: Buffer.from('f:q').toString('base64'), $: 'Yw==' }] }],
+      });
+      testMatch.same((await db.findVersions('v', 'k', { columns: ['log'] }))?.cells, {
+        log: {
+          q: [
+            { value: 'b', timestampMs: now - 1 },
+            { value: 'a', timestampMs: now - 2 },
+          ],
+        },
+      });
+      assert.equal(server.sent.at(-1)?.url, 'https://hbase:8080/v/k/log?v=2147483647');
+      await db.findVersions('v', 'k', { maxVersions: 1 });
+      assert.equal(server.sent.at(-1)?.url, 'https://hbase:8080/v/k?v=1');
+      assert.equal(
+        await testTool.rejectionCodeOf(db.put('v', 'k', { f: { q: 'c' } }, { ttlSeconds: 5 })),
+        'leyyo.widecolumn.no-cell-ttl',
+      );
+    });
+
     test('[widecolumn-t120] maps the exceptions named in the answer, then the HTTP status', async () => {
       const db = WidecolumnHbase.create('errors').configure({ url: 'https://hbase:8080' }).attach();
       await db.connect();

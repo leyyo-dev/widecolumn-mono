@@ -69,7 +69,12 @@ its `value` property (64 KiB at most). Rows sort by `PartitionKey`, so `scan` wo
 to 100 cells and 4 MiB of payload (values in base64) is one transaction of the partition, a larger
 one several. `/ \ # ?`, the control
 characters and `%` are escaped in keys as `%XX`, so a range over them may sort differently. Tables
-have no families; they are not checked. `timeoutMs` is an abort signal on every call (5 minutes when missing, none with `0`); the transactions of one `put` or `delete` share it. A connection keeps one table client per table, at most `maxTables` (1000 by default, none with `0`); the one used least recently is dropped first. `native` is
+have no families; they are not checked. Table Storage keeps one version of an entity, takes no
+timestamp from a caller (its `Timestamp` is the service's own) and has no time to live, so
+`timestampMs`, `findVersions`, `maxVersions` above 1 and both forms of `ttlSeconds` are refused with
+their developer errors (`leyyo.widecolumn.no-timestamps`, `no-versions`, `no-cell-ttl`,
+`no-family-ttl`; widecolumn-t172, widecolumn-t174, widecolumn-t175, widecolumn-t176); expire rows
+with a job that deletes them. `timeoutMs` is an abort signal on every call (5 minutes when missing, none with `0`); the transactions of one `put` or `delete` share it. A connection keeps one table client per table, at most `maxTables` (1000 by default, none with `0`); the one used least recently is dropped first. `native` is
 the `TableServiceClient`. For Azurite on loopback, pass `.native({ allowInsecureConnection: true })` (never off loopback, see "Transport security"); `.native(...)` takes the client
 options of `@azure/data-tables`. A credential object only code gives; the config has a connection
 string, a URL with a SAS, or the URL with the Entra ID fields of `@leyyo/cloud-azure` (a client

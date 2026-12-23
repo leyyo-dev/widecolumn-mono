@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.39 (2026-12-23)
+
+widecolumn: timestamps and versions of a cell (findVersions, maxVersions) and a time to live per write or per family, refused clearly where a database lacks them (widecolumn-1, widecolumn-2)
+
 ## 2.0.38 (2026-12-18)
 
 widecolumn: counters with increment (widecolumn-3); fix Bigtable 8-byte counter cells

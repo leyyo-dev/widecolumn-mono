@@ -276,6 +276,11 @@ export class WidecolumnAzure extends WidecolumnBase<
     return row;
   }
 
+  protected readVersions(): Promise<undefined> {
+    // hasTimestamps is false: the base refuses findVersions before it gets here.
+    return Promise.resolve(undefined);
+  }
+
   protected async writeRow(
     _native: TableServiceClient,
     table: string,

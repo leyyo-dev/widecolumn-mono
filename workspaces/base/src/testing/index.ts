@@ -4,6 +4,7 @@ export {
   WidecolumnMemory,
   WidecolumnMemorySetup,
   type WidecolumnMemoryOptions,
+  type MemoryWidecolumnCell,
   type MemoryWidecolumnStore,
   type MemoryWidecolumnTable,
 } from './memory.ts';

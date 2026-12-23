@@ -348,3 +348,45 @@ back with `putIf` on the value read, again while another writer won.
 increments at once all count, a cell that holds text is refused instead of being overwritten.
 
 **widecolumn-u169** widecolumn-t165, widecolumn-t166, widecolumn-t167, widecolumn-t168
+
+## Versions and timestamps: `findVersions`, `timestampMs`, `maxVersions` (2026-12-23)
+
+**Situation.** Velo keeps the last positions a bike reported in the wide-column database of the
+fleet: the three newest per bike, each at the time the bike measured it, not the time the message
+reached a pod. Messages arrive late and out of order.
+
+**In NestJS.** Nothing of its own; each driver's API by hand: `USING TIMESTAMP` in CQL, a cell with
+a `timestamp` and a `cellLimit` filter on Bigtable, `timestamp` and `?v=` on the HBase REST
+server, each with its own unit (micro or milliseconds).
+
+**What Leyyo offers.** `createTable(table, [{ name, maxVersions: 3 }])`, `put(table, key, cells,
+{ timestampMs })` and `findVersions(table, key, { maxVersions })`: the versions of each cell with
+their timestamps, the newest first, in milliseconds everywhere. `find` stays the latest value. A
+database without the feature says so (`hasTimestamps`, `hasVersions`) and refuses it by name
+(`leyyo.widecolumn.no-timestamps`, `no-versions`), never by ignoring it.
+
+**What it brings.** A late message never overwrites a newer position, on four databases with one
+code and one unit; on Bigtable a version the garbage collection has not removed yet is still
+never read.
+
+**widecolumn-u186** widecolumn-t172, widecolumn-t173, widecolumn-t174, widecolumn-t178,
+widecolumn-t179, widecolumn-t180, widecolumn-t181, widecolumn-t183
+
+## Time to live: `ttlSeconds` of a family and of a write (2026-12-23)
+
+**Situation.** Velo keeps the unlock codes of a ride for an hour and the raw telemetry of a bike
+for thirty days; after that the rows must be gone without a job that deletes them.
+
+**In NestJS.** Nothing of its own; `USING TTL` in CQL, a garbage collection rule on Bigtable, `TTL`
+in an HBase schema, a scheduled delete on Azure Tables.
+
+**What Leyyo offers.** `createTable(table, [{ name, ttlSeconds }])` where the database expires by
+family (Bigtable, HBase), `put(table, key, cells, { ttlSeconds })` where it expires by write
+(Cassandra); the memory database has both. The flags `hasFamilyTtl` and `hasCellTtl` say which, and
+the other form is refused with the fix that names the one the database has
+(`leyyo.widecolumn.no-family-ttl`, `no-cell-ttl`); Azure Table Storage has neither.
+
+**What it brings.** A cell past its time is never read, also on Bigtable while its garbage
+collection has not run; a time to live of 0, which the databases read in opposite ways, is refused.
+
+**widecolumn-u187** widecolumn-t175, widecolumn-t176, widecolumn-t177, widecolumn-t182

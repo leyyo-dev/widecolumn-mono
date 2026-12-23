@@ -67,11 +67,12 @@ shutdown is logged as a warning.
 
 | Member                                                             | What it does                                                                                                                                                                                                                |
 | ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `createTable(table, families)`, `dropTable(table)`                 | creates a table when it is missing, drops one when it exists                                                                                                                                                                |
-| `put(table, key, cells)`                                           | writes cells (`{ family: { qualifier: value } }`), atomic per row                                                                                                                                                           |
+| `createTable(table, families)`, `dropTable(table)`                 | creates a table when it is missing, drops one when it exists; a family is a name, or `{ name, maxVersions?, ttlSeconds? }` (see "Timestamps, versions and time to live")                                                    |
+| `put(table, key, cells, { timestampMs?, ttlSeconds? }?)`           | writes cells (`{ family: { qualifier: value } }`), atomic per row                                                                                                                                                           |
+| `findVersions(table, key, { columns?, as?, maxVersions? })`        | the versions of each cell with their timestamps, the newest first, or `undefined`; refused where `hasTimestamps` is false                                                                                                   |
 | `find(table, key, { columns?, as? })`                              | the row, or `undefined`; values as text, or bytes with `as: 'bytes'`                                                                                                                                                        |
 | `findMany(table, keys, { columns?, as? })`                         | the rows by key in a `Map`, missing ones left out; one call on Bigtable and Cassandra (`IN`), one read per key at once elsewhere; at most `MAX_FIND_MANY_KEYS` (1000)                                                       |
-| `putMany(table, [{ key, cells }])`                                 | many rows in one call on Bigtable (`MutateRows`) and HBase (a cell set of many rows), one `put` per row at once elsewhere; each row atomic, the rows not one transaction; at most `MAX_PUT_MANY_ROWS` (1000), each key once |
+| `putMany(table, [{ key, cells }], { timestampMs?, ttlSeconds? }?)` | many rows in one call on Bigtable (`MutateRows`) and HBase (a cell set of many rows), one `put` per row at once elsewhere; each row atomic, the rows not one transaction; at most `MAX_PUT_MANY_ROWS` (1000), each key once |
 | `delete(table, key, columns?)`                                     | the row, or its families (`profile`) and columns (`profile:name`)                                                                                                                                                           |
 | `putIf(table, key, check, cells)`                                  | writes the cells only while one cell holds a value (or is missing), atomically; `true` when written                                                                                                                         |
 | `deleteIf(table, key, check, columns?)`                            | deletes only while one cell holds a value, atomically; `true` when deleted                                                                                                                                                  |
@@ -226,7 +227,8 @@ or measured (widecolumn-t157, test-t41). A test plugs the recorder of `testTool.
 ## Testing without a server
 
 The memory database of the base (the leyyo rule `prv.6.8`) keeps tables in memory, sorts rows by
-the UTF-8 bytes of their keys like Bigtable and HBase, and refuses an unknown table or family:
+the UTF-8 bytes of their keys like Bigtable and HBase, and refuses an unknown table or family. It
+has timestamps, versions and both kinds of time to live, so code written for any driver runs on it:
 
 ```ts
 import { WidecolumnMemory } from '@leyyo/widecolumn/testing';
@@ -290,6 +292,51 @@ widecolumnCounter.decode(row!.cells.stats!.visits!); // the same as visits
   on Bigtable, or in a counter table of Cassandra through `execute`.
 - The metrics count it as the operation `increment`.
 
+## Timestamps, versions and time to live
+
+A cell has a timestamp; a family may keep several versions of a cell and may expire its cells, and
+one write may expire its own. The databases differ, so a connection says what it has, and the rest
+is refused with a `DeveloperError` that names the fix, never left out silently (widecolumn-t178):
+
+| Flag            | Allows                                           | memory | Cassandra | Bigtable | HBase | Azure Tables |
+| --------------- | ------------------------------------------------ | ------ | --------- | -------- | ----- | ------------ |
+| `hasTimestamps` | `timestampMs` of `put`/`putMany`, `findVersions` | yes    | yes       | yes      | yes   | no           |
+| `hasVersions`   | `maxVersions` above 1 of a family                | yes    | no        | yes      | yes   | no           |
+| `hasCellTtl`    | `ttlSeconds` of `put`/`putMany`                  | yes    | yes       | no       | no    | no           |
+| `hasFamilyTtl`  | `ttlSeconds` of a family                         | yes    | no        | yes      | yes   | no           |
+
+```ts
+await db.createTable('bikes', [
+  'profile',
+  { name: 'position', maxVersions: 3, ttlSeconds: 2_592_000 },
+]);
+await db.put('bikes', 'bike-7', { position: { at: '41.01,28.97' } }, { timestampMs: measuredAt });
+
+const row = await db.findVersions('bikes', 'bike-7', { columns: ['position'] });
+row?.cells['position']?.['at']; // [{ value: '41.01,28.97', timestampMs: measuredAt }, ...] the newest first
+
+if (db.hasCellTtl) {
+  await db.put('codes', rideId, { unlock: { code } }, { ttlSeconds: 3600 });
+}
+```
+
+- `timestampMs` is milliseconds since the epoch, a whole number from 1; without it the write gets
+  the time of the write. The newest timestamp is the value `find` gives: a write with an older one
+  never replaces it (widecolumn-t173), and a timestamp in the future hides later writes without one
+  until then. Take the timestamps of a table from one source: all from the callers, or none.
+- `findVersions` gives at most `maxVersions` of a cell, every version the family keeps without it
+  (widecolumn-t174); a database of one version (Cassandra) gives that one with its timestamp
+  (widecolumn-t172). It reads one row.
+- `ttlSeconds` is whole seconds from 1 to `MAX_TTL_SECONDS` (20 years); `0` is refused, since the
+  databases read it in opposite ways: leave it out for no limit (widecolumn-t177). A family's time
+  counts from the timestamp of each cell (widecolumn-t176), a write's from the moment of the write
+  (widecolumn-t175). A cell past its time is never read, also while the database still holds it
+  (Bigtable collects its garbage later; widecolumn-t180).
+- A table that exists keeps the versions and the time to live it has; `createTable` changes none.
+- `putIf`, `deleteIf` and `increment` take no timestamp and no time to live. A delete removes every
+  version (on Cassandra a cell with a later timestamp than the delete stays).
+- The metrics count `findVersions` as the operation `find-versions`.
+
 ## Conditional writes
 
 `putIf` and `deleteIf` take a check of one cell, `{ column: 'family:qualifier', value }`, its value
@@ -341,8 +388,15 @@ The codes of the `DeveloperError`s the package throws: a mistake in the code or 
 | `leyyo.widecolumn.invalid-qualifier` | A qualifier is not empty                                                                                    |
 | `leyyo.widecolumn.invalid-range`     | A scan takes a prefix or a range of keys, not both                                                          |
 | `leyyo.widecolumn.invalid-table`     | A table needs a name                                                                                        |
+| `leyyo.widecolumn.invalid-timestamp` | The timestamp of a write is a whole number of milliseconds since the epoch, from 1                          |
+| `leyyo.widecolumn.invalid-ttl`       | A time to live is a whole number of seconds from 1                                                          |
+| `leyyo.widecolumn.invalid-versions`  | A number of versions is a whole number from 1                                                               |
 | `leyyo.widecolumn.missing-options`   | A wide-column setup needs .configure(...) before .attach()                                                  |
+| `leyyo.widecolumn.no-cell-ttl`       | ${driver} (${this.name}) has no time to live per write                                                      |
+| `leyyo.widecolumn.no-family-ttl`     | ${driver} (${this.name}) has no time to live per family                                                     |
 | `leyyo.widecolumn.no-scan`           | This wide-column database keeps no key order; read rows by key or through native                            |
+| `leyyo.widecolumn.no-timestamps`     | ${driver} (${this.name}) sets the time of a write itself and keeps no timestamp a caller can give or read   |
+| `leyyo.widecolumn.no-versions`       | ${driver} (${this.name}) keeps one version of a cell                                                        |
 | `leyyo.widecolumn.not-found`         | No wide-column connection of this name                                                                      |
 | `leyyo.widecolumn.not-open`          | The native client exists once the connection is open                                                        |
 | `leyyo.widecolumn.unsupported-scope` | ${driver} (${this.name}) does not run with the connection scope ${scope}                                    |

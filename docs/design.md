@@ -21,7 +21,6 @@ Out of scope, for good or for now:
 - **Environment variables.** The application reads its config and passes the values.
 - **Mappers and schemas of values.** A cell holds a text or bytes; the application encodes
   numbers, JSON and the like.
-- **Versions and TTL** (see `todo.md`).
 
 Document stores (DynamoDB, Firestore, ...) are in leyyo/document-mono, analytical databases in
 leyyo/columnar-mono.
@@ -150,7 +149,9 @@ await db.scan('users', { start: 'user-1', end: 'user-5' }); // start inclusive, 
 - A column is `family` or `family:qualifier`; a family name has no `:`.
 - `put` adds cells and overwrites only its own; one `put` is one atomic write of the row where
   the database writes a row so (all four do, Azure up to 100 cells and 4 MiB of payload).
-- Reads give the latest value of a cell; families keep one version.
+- Reads give the latest value of a cell. A family keeps one version unless `createTable` says
+  more, and a write may carry a timestamp and a time to live, where the database has them
+  (decision 16).
 - `scan` reads rows in the order of the UTF-8 bytes of their keys, at most `limit` (100 by
   default, at most `maxScanRows`); rows without cells of the columns asked for are left out.
 - The base checks the arguments (`DeveloperError`s with `leyyo.widecolumn.*` keys), encodes and
@@ -158,13 +159,13 @@ await db.scan('users', { start: 'user-1', end: 'user-5' }); // start inclusive, 
 
 How each database holds the model:
 
-| Database  | Row                                   | Cell                                     | `scan`  |
-| --------- | ------------------------------------- | ---------------------------------------- | ------- |
-| memory    | a map entry                           | a map entry                              | yes     |
-| Cassandra | a partition of a table of fixed shape | a clustering row `(family, qualifier)`   | refused |
-| Bigtable  | a row                                 | a cell, one version per family's GC rule | yes     |
-| HBase     | a row                                 | a cell, one version per family's schema  | yes     |
-| Azure     | a partition (`PartitionKey`)          | an entity, `RowKey` `family:qualifier`   | yes     |
+| Database  | Row                                   | Cell                                            | `scan`  |
+| --------- | ------------------------------------- | ----------------------------------------------- | ------- |
+| memory    | a map entry                           | a list of versions                              | yes     |
+| Cassandra | a partition of a table of fixed shape | a clustering row `(family, qualifier)`          | refused |
+| Bigtable  | a row                                 | a cell, its versions by the family's GC rule    | yes     |
+| HBase     | a row                                 | a cell, its versions by the family's `VERSIONS` | yes     |
+| Azure     | a partition (`PartitionKey`)          | an entity, `RowKey` `family:qualifier`          | yes     |
 
 ## 8. Errors
 
@@ -234,7 +235,8 @@ Taken on 2026-11-07:
    `family:qualifier`, the bytes in `value` (64 KiB at most). `/ \ # ?`, the control characters
    and `%` are escaped as `%XX` in keys, which the service does not take.
 7. **One version per cell.** `createTable` sets one version per family on Bigtable and HBase;
-   reads take the latest cell everywhere.
+   reads take the latest cell everywhere. Since 2026-12-23 a family may keep more (decision 16);
+   one version stays the default.
 8. **Families checked where the database knows them.** Bigtable, HBase and the memory database
    refuse an unknown family with `WidecolumnQueryError`; Cassandra and Azure keep any family.
 9. **Memory implementation in the base** (`prv.6.8`): `WidecolumnMemory` in
@@ -283,3 +285,72 @@ options?)` attaches a `WidecolumnHook` (`= SourceHook`) or a transport; the base
     table of its own would need a second table per table) and HBase's REST server has no
     increment. Bigtable's library turns every 8-byte cell into a number even with `decode: false`;
     the driver writes those 8 bytes back as they were.
+16. **Timestamps, versions and time to live** (2026-12-23, todo widecolumn-1 and widecolumn-2). One
+    contract in the base; a driver says what its database has with four flags, as `hasScan` does
+    (`prd.5.5`), and the base refuses the rest with a `DeveloperError` before the driver is called.
+    Nothing is ever left out silently.
+
+    ```ts
+    await db.createTable('rides', ['profile', { name: 'log', maxVersions: 3, ttlSeconds: 86_400 }]);
+    await db.put('rides', key, cells, { timestampMs: startedAt, ttlSeconds: 3600 });
+    await db.putMany('rides', rows, { timestampMs: startedAt });
+    await db.findVersions('rides', key, { columns: ['log'], maxVersions: 2 });
+    // { key, cells: { log: { line: [{ value, timestampMs }, ...] } } }, the newest first
+    ```
+
+    | Flag            | What it allows                                   | Refused with                     | memory | Cassandra | Bigtable | HBase | Azure |
+    | --------------- | ------------------------------------------------ | -------------------------------- | ------ | --------- | -------- | ----- | ----- |
+    | `hasTimestamps` | `timestampMs` of `put`/`putMany`, `findVersions` | `leyyo.widecolumn.no-timestamps` | yes    | yes       | yes      | yes   | no    |
+    | `hasVersions`   | `maxVersions` above 1 of a family                | `leyyo.widecolumn.no-versions`   | yes    | no        | yes      | yes   | no    |
+    | `hasCellTtl`    | `ttlSeconds` of `put`/`putMany`                  | `leyyo.widecolumn.no-cell-ttl`   | yes    | yes       | no       | no    | no    |
+    | `hasFamilyTtl`  | `ttlSeconds` of a family                         | `leyyo.widecolumn.no-family-ttl` | yes    | no        | yes      | yes   | no    |
+    - **Units.** `timestampMs` is milliseconds since the epoch, a whole number from 1 to
+      `MAX_TIMESTAMP_MS` (its microseconds stay a safe integer); the drivers send microseconds to
+      Cassandra and Bigtable, milliseconds to HBase. `0` is refused: the Bigtable library reads it
+      as "now". `ttlSeconds` is whole seconds from 1 to `MAX_TTL_SECONDS` (20 years, the most
+      Cassandra takes): seconds, not milliseconds, since no database counts a time to live finer.
+    - **A time to live of 0 is refused** (`leyyo.widecolumn.invalid-ttl`), unlike the limits of the
+      options where `0` turns a limit off: Cassandra reads `USING TTL 0` as "no limit", an age of 0
+      elsewhere means "gone at once". No limit is said by leaving it out.
+    - **Two kinds of time to live, two clocks.** A family's counts from the timestamp of each cell
+      (Bigtable's `age`, HBase's `TTL`), so a cell written with an old timestamp may be past its
+      time at once; a write's counts from the moment of the write (Cassandra's `USING TTL`),
+      whatever timestamp it carries. The memory database does both the same way.
+    - **Cassandra** keeps one version of a cell: `findVersions` gives that one with its
+      `WRITETIME`. Its table of fixed shape holds every family, so there is no place for a rule per
+      family: `maxVersions` above 1 and a family's `ttlSeconds` are refused (a table default TTL
+      would be the same for all families; writing a family's TTL into every `put` would need the
+      rule stored somewhere and read on each write). `putIf` and `increment` take no options:
+      Cassandra refuses a timestamp on a conditional statement.
+    - **Bigtable** has no time to live per write. A family's rule is `versions`, or the union of
+      `versions` and `age`. Its garbage collection is eventual (up to a week), so the driver reads
+      the rules of a table once per connection (`GetTable` of the admin API; forgotten when the
+      connection creates or drops the table, or closes) and leaves out of `find`, `findMany`, `scan`
+      and `findVersions` every version past the number and every cell past the age, by the clock of
+      the process; the check of `putIf` and `deleteIf` gets a time range filter, so a cell past its
+      age counts as missing. Not filtered: `increment` (it adds in the database), a rule the driver
+      did not write (an intersection, a nested rule), and a table whose rules cannot be read
+      (`PERMISSION_DENIED`: a warning once, the database's answer as it is). The emulator of the
+      catalog collects no garbage on a write, so its suite exercises this filter.
+    - **HBase** leaves versions past `VERSIONS` and cells past `TTL` out of every read itself, so
+      the driver filters nothing; `findVersions` asks with `?v=`. Its REST server has no time to
+      live per write.
+    - **Azure Table Storage** has none of the four: an entity has only the service's own
+      `Timestamp`, which a caller cannot set, one version and no expiry.
+    - **Clock skew.** A caller's timestamp competes with the clocks of the servers and of other
+      writers: the newest timestamp is the value, so a write with an older one than the cell holds
+      is kept as an older version, or dropped where one version is kept, and never becomes the
+      value; a timestamp in the future hides every later write without one until that time. A
+      delete removes every version on Bigtable, HBase and the memory database; on Cassandra a
+      delete is a tombstone at the time of the delete and leaves a cell with a later timestamp
+      alive. Two writes with one timestamp: the later replaces the earlier on Bigtable, HBase and
+      memory; on Cassandra the greater value wins. Writes without a timestamp inside one
+      millisecond are one version. A table should take its timestamps from one source: all from
+      the callers, or all from the database.
+    - **A table that exists stays as it is**, also its versions and time to live: `createTable`
+      changes no family. Changing them is the work of a migration through `native`.
+    - **Only one row.** `findVersions` reads one key; versions of many keys or of a scan are not
+      offered (no caller yet).
+    - The driver methods: `makeTable` gets `WidecolumnRawFamily[]`, `writeRow` and `writeRows` a
+      `WidecolumnRawWrite`, and every driver implements `readVersions` (a stub where `hasTimestamps` is `false`, as `scanRows` where `hasScan` is). The metrics
+      count `find-versions` as its own operation.

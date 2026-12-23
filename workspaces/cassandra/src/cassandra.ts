@@ -18,6 +18,8 @@ import {
   type WidecolumnRawCells,
   type WidecolumnRawCheck,
   type WidecolumnRawRow,
+  type WidecolumnRawVersionedRow,
+  type WidecolumnRawWrite,
   type WidecolumnHook,
   type WidecolumnSettings,
 } from '@leyyo/widecolumn';
@@ -119,10 +121,15 @@ const CODES: Readonly<Record<number, WidecolumnErrorClass>> = {
  * `(key text, family text, qualifier text, value blob, PRIMARY KEY ((key), family, qualifier))`,
  * which `createTable` creates; a row is one partition, so a `put` is atomic. Rows are spread by a
  * hash of their key, so `scan` is refused (`hasScan` is `false`), and families are not checked.
- * Any other table is reached with `execute` and CQL.
+ * A write takes a timestamp (`USING TIMESTAMP`, in microseconds) and a time to live (`USING TTL`);
+ * a cell keeps one version, read with its write time by `findVersions`, and the table has no
+ * families of its own, so a family has neither versions nor a time to live (`hasVersions` and
+ * `hasFamilyTtl` are `false`). Any other table is reached with `execute` and CQL.
  */
 export class WidecolumnCassandra extends WidecolumnBase<Client, WidecolumnCassandraOptions> {
   override readonly hasScan = false;
+  override readonly hasTimestamps = true;
+  override readonly hasCellTtl = true;
   private readonly _library: WidecolumnCassandraNative;
   private _queryOptions: QueryOptions | undefined;
 
@@ -377,6 +384,43 @@ export class WidecolumnCassandra extends WidecolumnBase<Client, WidecolumnCassan
     return Object.keys(cells).length === 0 ? undefined : { key, cells };
   }
 
+  /**
+   * The one version of every cell with its write time (`WRITETIME`, microseconds, given in
+   * milliseconds). A cell whose time to live is over is a tombstone the server never gives.
+   */
+  protected async readVersions(
+    native: Client,
+    table: string,
+    key: string,
+  ): Promise<WidecolumnRawVersionedRow | undefined> {
+    const cql = `SELECT family, qualifier, value, WRITETIME(value) AS written FROM ${this._quote(table)} WHERE key = ?`;
+    const cells: WidecolumnRawVersionedRow['cells'] = {};
+    let pageState: string | undefined;
+    do {
+      const result = await native.execute(cql, [key], {
+        ...this._query,
+        fetchSize: READ_PAGE_ROWS,
+        ...(pageState === undefined ? {} : { pageState }),
+      });
+      for (const row of result.rows) {
+        const family = row['family'] as string;
+        const value = row['value'] as Uint8Array | null;
+        // A Long of the library; null for a cell without a value.
+        const written = row['written'] as { toString(): string } | null;
+        cells[family] ??= {};
+        cells[family][row['qualifier'] as string] = [
+          {
+            value: value === null ? new Uint8Array() : new Uint8Array(value),
+            timestampMs: written === null ? 0 : Math.floor(Number(written.toString()) / 1000),
+          },
+        ];
+      }
+      const next: unknown = result.pageState;
+      pageState = typeof next === 'string' && next !== '' ? next : undefined;
+    } while (pageState !== undefined);
+    return Object.keys(cells).length === 0 ? undefined : { key, cells };
+  }
+
   protected override async readRows(
     native: Client,
     table: string,
@@ -414,16 +458,28 @@ export class WidecolumnCassandra extends WidecolumnBase<Client, WidecolumnCassan
     table: string,
     key: string,
     cells: WidecolumnRawCells,
+    write: WidecolumnRawWrite = {},
   ): Promise<void> {
-    const query = `INSERT INTO ${this._quote(table)} (key, family, qualifier, value) VALUES (?, ?, ?, ?)`;
+    const { timestampMs, ttlSeconds } = write;
+    const insert = `INSERT INTO ${this._quote(table)} (key, family, qualifier, value) VALUES (?, ?, ?, ?)`;
+    const query = ttlSeconds === undefined ? insert : `${insert} USING TTL ?`;
     const queries: { query: string; params: unknown[] }[] = [];
     for (const [family, values] of cells) {
       for (const [qualifier, value] of values) {
-        queries.push({ query, params: [key, family, qualifier, Buffer.from(value)] });
+        const params: unknown[] = [key, family, qualifier, Buffer.from(value)];
+        queries.push({
+          query,
+          params: ttlSeconds === undefined ? params : [...params, ttlSeconds],
+        });
       }
     }
-    // One partition: an unlogged batch is atomic and isolated.
-    await native.batch(queries, { ...this._query, logged: false });
+    // One partition: an unlogged batch is atomic and isolated. The timestamp of the batch is the
+    // write time of its cells, in microseconds (`USING TIMESTAMP` of every statement).
+    await native.batch(queries, {
+      ...this._query,
+      logged: false,
+      ...(timestampMs === undefined ? {} : { timestamp: timestampMs * 1000 }),
+    });
   }
 
   protected async removeRow(

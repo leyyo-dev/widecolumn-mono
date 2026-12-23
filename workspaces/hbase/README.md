@@ -60,8 +60,13 @@ The connection opens on its first call; its config is still checked at start. `e
 The REST server is a third party: no correlation id, credentials only from `tokenProvider`
 (Bearer), or `user` and `password` (Basic; `basicAuth` in the options to give them late).
 `tokenProvider`, `basicAuth` and `headers` only code gives; the config
-(`WIDECOLUMN_HBASE_*`, `WidecolumnHbaseConf`) has the rest. `createTable` sets one version per family; a `put` is one atomic
-mutation of the row. Keys, families and qualifiers go into the path encoded, keys and values into
+(`WIDECOLUMN_HBASE_*`, `WidecolumnHbaseConf`) has the rest. A `put` is one atomic
+mutation of the row. A write takes a timestamp (`timestampMs`, the `timestamp` of each cell; the
+region server's clock without one) and `findVersions` reads the versions back with `?v=`; a family
+keeps the `maxVersions` (1 by default) and the `ttlSeconds` of `createTable` as `VERSIONS` and
+`TTL` of its schema, and HBase itself leaves older versions and cells past their time out of every
+read (widecolumn-t181). The REST server has no time to live per write: `ttlSeconds` of `put` is
+refused (`leyyo.widecolumn.no-cell-ttl`, `hasCellTtl` is `false`). Keys, families and qualifiers go into the path encoded, keys and values into
 the JSON in Base64. `timeoutMs` is the timeout of every request (the http-client provider's when missing or `0`). `native` is the `HttpClient`.
 
 `putIf` and `deleteIf` are the REST server's check-and-put and check-and-delete

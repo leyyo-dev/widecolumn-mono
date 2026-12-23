@@ -78,6 +78,90 @@ export interface WidecolumnScanOptions extends WidecolumnReadOptions {
   readonly limit?: number;
 }
 
+/**
+ * A column family of `createTable` with what it keeps: `{ name: 'events', maxVersions: 3,
+ * ttlSeconds: 86_400 }`. A plain name keeps one version and has no time to live.
+ */
+export interface WidecolumnFamily {
+  /** The name of the family; no `:`. */
+  readonly name: string;
+  /**
+   * How many versions of a cell the family keeps, the newest ones; 1 when missing. More than 1
+   * only where `hasVersions` is `true`, else `leyyo.widecolumn.no-versions`.
+   */
+  readonly maxVersions?: number | undefined;
+  /**
+   * The time to live of the family's cells in whole seconds, counted from the timestamp of each
+   * cell; no limit when missing, never `0`. Only where `hasFamilyTtl` is `true`, else
+   * `leyyo.widecolumn.no-family-ttl`.
+   */
+  readonly ttlSeconds?: number | undefined;
+}
+
+/** A family of `createTable` as a driver gets it: checked, with the defaults filled in. */
+export interface WidecolumnRawFamily {
+  readonly name: string;
+  /** How many versions the family keeps; at least 1. */
+  readonly maxVersions: number;
+  /** The time to live of its cells in seconds; missing for none. */
+  readonly ttlSeconds?: number;
+}
+
+/** The options of `put` and `putMany`: when the cells were written and how long they live. */
+export interface WidecolumnWriteOptions {
+  /**
+   * The timestamp of the cells written, in milliseconds since the epoch (a whole number from 1);
+   * the time of the write when missing. The newest timestamp is the value a read gives, so a
+   * write with an older one than the cell holds never becomes its value. Only where
+   * `hasTimestamps` is `true`, else `leyyo.widecolumn.no-timestamps`.
+   */
+  readonly timestampMs?: number | undefined;
+  /**
+   * The time to live of the cells written, in whole seconds from the moment of the write; never
+   * `0`. Only where `hasCellTtl` is `true`, else `leyyo.widecolumn.no-cell-ttl`.
+   */
+  readonly ttlSeconds?: number | undefined;
+}
+
+/** The options of a write as a driver gets them: checked; a field is missing when not given. */
+export interface WidecolumnRawWrite {
+  readonly timestampMs?: number;
+  readonly ttlSeconds?: number;
+}
+
+/** One version of a cell: its value and the timestamp it was written with. */
+export interface WidecolumnCellVersion<V extends WidecolumnValue = string> {
+  readonly value: V;
+  /** Milliseconds since the epoch. */
+  readonly timestampMs: number;
+}
+
+/** A row read with `findVersions`: the versions of each cell, the newest first. */
+export interface WidecolumnVersionedRow<V extends WidecolumnValue = string> {
+  /** The row key. */
+  readonly key: string;
+  /** The versions by family and qualifier; only the cells that have one are present. */
+  readonly cells: Record<string, Record<string, WidecolumnCellVersion<V>[]>>;
+}
+
+/** A versioned row as drivers give it: the values as bytes. */
+export type WidecolumnRawVersionedRow = WidecolumnVersionedRow<Uint8Array>;
+
+/** The options of `findVersions`. */
+export interface WidecolumnVersionsOptions extends WidecolumnReadOptions {
+  /**
+   * How many versions of each cell at most, the newest ones; every version the family keeps when
+   * missing.
+   */
+  readonly maxVersions?: number | undefined;
+}
+
+/** The longest time to live of a family or a cell: 20 years, the most Cassandra takes. */
+export const MAX_TTL_SECONDS = 630_720_000;
+
+/** The latest timestamp of a write: its microseconds are still a safe integer. */
+export const MAX_TIMESTAMP_MS = Math.floor(Number.MAX_SAFE_INTEGER / 1000);
+
 /** A family, or one column of it, that a read or a delete is limited to. */
 export interface WidecolumnColumn {
   /** The column family. */
@@ -530,6 +614,31 @@ export abstract class WidecolumnBase<
   readonly hasScan: boolean = true;
 
   /**
+   * Whether a write takes a timestamp (`timestampMs` of `put`) and `findVersions` reads it back.
+   * `false` by default; the base refuses both then (`leyyo.widecolumn.no-timestamps`).
+   */
+  readonly hasTimestamps: boolean = false;
+
+  /**
+   * Whether a family keeps more than one version of a cell (`maxVersions` of `createTable`).
+   * `false` by default; the base refuses a family of more versions then
+   * (`leyyo.widecolumn.no-versions`).
+   */
+  readonly hasVersions: boolean = false;
+
+  /**
+   * Whether a write gives its cells a time to live (`ttlSeconds` of `put`). `false` by default;
+   * the base refuses it then (`leyyo.widecolumn.no-cell-ttl`).
+   */
+  readonly hasCellTtl: boolean = false;
+
+  /**
+   * Whether a family gives its cells a time to live (`ttlSeconds` of `createTable`). `false` by
+   * default; the base refuses it then (`leyyo.widecolumn.no-family-ttl`).
+   */
+  readonly hasFamilyTtl: boolean = false;
+
+  /**
    * The client of the driver's library, for what Leyyo does not offer. With `connectionScope`
    * `process` it is one object for the process; with `request` it may be the client of the
    * current request only: read it where it is used, never keep it in a field or across requests
@@ -660,12 +769,16 @@ export abstract class WidecolumnBase<
   }
 
   /**
-   * Creates a table with its column families; a table that exists stays as it is.
-   * @throws {DeveloperError} `leyyo.widecolumn.invalid-table`, `leyyo.widecolumn.invalid-family`.
+   * Creates a table with its column families, each a name or a `WidecolumnFamily` with the
+   * versions it keeps and the time to live of its cells; a table that exists stays as it is, with
+   * the families, versions and time to live it has.
+   * @throws {DeveloperError} `leyyo.widecolumn.invalid-table`, `leyyo.widecolumn.invalid-family`,
+   * `leyyo.widecolumn.invalid-versions`, `leyyo.widecolumn.invalid-ttl`,
+   * `leyyo.widecolumn.no-versions`, `leyyo.widecolumn.no-family-ttl`.
    * @throws {WidecolumnUnavailableError} when the connection is not open, and the other error
    * classes, mapped from the library's error.
    */
-  createTable(table: string, families: readonly string[]): Promise<void> {
+  createTable(table: string, families: readonly (string | WidecolumnFamily)[]): Promise<void> {
     return this.measure('create-table', () => this._makeTable(table, families));
   }
 
@@ -679,7 +792,10 @@ export abstract class WidecolumnBase<
   }
 
   /** Creates a table: the work of `createTable`. */
-  private async _makeTable(table: string, families: readonly string[]): Promise<void> {
+  private async _makeTable(
+    table: string,
+    families: readonly (string | WidecolumnFamily)[],
+  ): Promise<void> {
     this._checkTable(table);
     if (families.length === 0) {
       throw new DeveloperError(
@@ -694,12 +810,10 @@ export abstract class WidecolumnBase<
         },
       );
     }
-    for (const family of families) {
-      this._checkFamily(family);
-    }
+    const raw = this._rawFamiliesOf(families);
     const native = this.getOpenNative('createTable');
     try {
-      await this.makeTable(native, table, [...new Set(families)]);
+      await this.makeTable(native, table, raw);
     } catch (e) {
       throw this.mapError(e, 'createTable');
     }
@@ -714,6 +828,250 @@ export abstract class WidecolumnBase<
     } catch (e) {
       throw this.mapError(e, 'dropTable');
     }
+  }
+
+  /**
+   * The families of `createTable`, checked, each name once.
+   * @throws {DeveloperError} `leyyo.widecolumn.invalid-family`,
+   * `leyyo.widecolumn.invalid-versions`, `leyyo.widecolumn.invalid-ttl`,
+   * `leyyo.widecolumn.no-versions`, `leyyo.widecolumn.no-family-ttl`.
+   */
+  private _rawFamiliesOf(families: readonly (string | WidecolumnFamily)[]): WidecolumnRawFamily[] {
+    const raw = new Map<string, WidecolumnRawFamily>();
+    for (const given of families) {
+      const family = typeof given === 'string' ? { name: given } : given;
+      this._checkFamily(family.name);
+      const maxVersions = family.maxVersions ?? 1;
+      this._checkVersions(maxVersions);
+      const { ttlSeconds } = family;
+      this._checkTtl(ttlSeconds);
+      if (maxVersions > 1 && !this.hasVersions) {
+        throw this._unsupported(
+          'no-versions',
+          'keeps one version of a cell',
+          `Leave maxVersions out of the family "${family.name}" (one version), or keep the table on a driver with versions (Bigtable, HBase).`,
+        );
+      }
+      if (ttlSeconds !== undefined && !this.hasFamilyTtl) {
+        throw this._unsupported(
+          'no-family-ttl',
+          'has no time to live per family',
+          this.hasCellTtl
+            ? `Leave ttlSeconds out of the family "${family.name}" and give it to each write: put(table, key, cells, { ttlSeconds: ${String(ttlSeconds)} }).`
+            : `Leave ttlSeconds out of the family "${family.name}" and delete the old rows yourself, or keep the table on a driver with a time to live (Bigtable, HBase, Cassandra).`,
+        );
+      }
+      const next: WidecolumnRawFamily =
+        ttlSeconds === undefined
+          ? { name: family.name, maxVersions }
+          : { name: family.name, maxVersions, ttlSeconds };
+      const before = raw.get(next.name);
+      if (
+        before !== undefined &&
+        (before.maxVersions !== next.maxVersions || before.ttlSeconds !== next.ttlSeconds)
+      ) {
+        throw new DeveloperError(
+          'leyyo.widecolumn.invalid-family',
+          `The family ${next.name} is given twice with different settings`,
+          {
+            connection: this.name,
+            driver: this.tech,
+            family: next.name,
+            hint: 'A family has one number of versions and one time to live; two entries of one name that differ have no defined winner.',
+            fix: `Name the family "${next.name}" once in createTable(...).`,
+          },
+        );
+      }
+      raw.set(next.name, next);
+    }
+    return [...raw.values()];
+  }
+
+  /**
+   * The options of a write, checked.
+   * @throws {DeveloperError} `leyyo.widecolumn.invalid-timestamp`, `leyyo.widecolumn.invalid-ttl`,
+   * `leyyo.widecolumn.no-timestamps`, `leyyo.widecolumn.no-cell-ttl`.
+   */
+  private _writeOf(options: WidecolumnWriteOptions | undefined): WidecolumnRawWrite {
+    const { timestampMs, ttlSeconds } = options ?? {};
+    if (
+      timestampMs !== undefined &&
+      (!Number.isSafeInteger(timestampMs) || timestampMs < 1 || timestampMs > MAX_TIMESTAMP_MS)
+    ) {
+      throw new DeveloperError(
+        'leyyo.widecolumn.invalid-timestamp',
+        'The timestamp of a write is a whole number of milliseconds since the epoch, from 1',
+        {
+          connection: this.name,
+          driver: this.tech,
+          timestampMs,
+          max: MAX_TIMESTAMP_MS,
+          hint: 'The databases keep a timestamp in micro or milliseconds since the epoch; a fraction, a negative, 0 (which Bigtable reads as "now") or a Date cannot be sent as one.',
+          fix: 'Pass milliseconds: put(table, key, cells, { timestampMs: Date.now() }) or { timestampMs: date.getTime() }; leave it out for the time of the write.',
+        },
+      );
+    }
+    this._checkTtl(ttlSeconds);
+    if (timestampMs !== undefined && !this.hasTimestamps) {
+      throw this._unsupported(
+        'no-timestamps',
+        'sets the time of a write itself and keeps no timestamp a caller can give or read',
+        'Leave timestampMs out of the write and keep the time in a cell of its own, or keep the table on a driver with timestamps (Cassandra, Bigtable, HBase).',
+      );
+    }
+    if (ttlSeconds !== undefined && !this.hasCellTtl) {
+      throw this._unsupported(
+        'no-cell-ttl',
+        'has no time to live per write',
+        this.hasFamilyTtl
+          ? `Leave ttlSeconds out of the write and give it to the family: createTable(table, [{ name, ttlSeconds: ${String(ttlSeconds)} }]).`
+          : 'Leave ttlSeconds out of the write and delete the old rows yourself, or keep the table on a driver with a time to live (Cassandra, Bigtable, HBase).',
+      );
+    }
+    return {
+      ...(timestampMs === undefined ? {} : { timestampMs }),
+      ...(ttlSeconds === undefined ? {} : { ttlSeconds }),
+    };
+  }
+
+  /** @throws {DeveloperError} `leyyo.widecolumn.invalid-versions` unless a whole number from 1. */
+  private _checkVersions(maxVersions: number): void {
+    if (!Number.isSafeInteger(maxVersions) || maxVersions < 1) {
+      throw new DeveloperError(
+        'leyyo.widecolumn.invalid-versions',
+        'A number of versions is a whole number from 1',
+        {
+          connection: this.name,
+          driver: this.tech,
+          maxVersions,
+          hint: 'A family keeps at least the latest version of a cell, and a read asks for at least one.',
+          fix: 'Pass a whole number from 1: { name, maxVersions: 3 }, findVersions(table, key, { maxVersions: 3 }); leave it out for the default.',
+        },
+      );
+    }
+  }
+
+  /**
+   * @throws {DeveloperError} `leyyo.widecolumn.invalid-ttl` unless missing or a whole number of
+   * seconds from 1 to `MAX_TTL_SECONDS`.
+   */
+  private _checkTtl(ttlSeconds: number | undefined): void {
+    if (
+      ttlSeconds === undefined ||
+      (Number.isSafeInteger(ttlSeconds) && ttlSeconds >= 1 && ttlSeconds <= MAX_TTL_SECONDS)
+    ) {
+      return;
+    }
+    throw new DeveloperError(
+      'leyyo.widecolumn.invalid-ttl',
+      'A time to live is a whole number of seconds from 1',
+      {
+        connection: this.name,
+        driver: this.tech,
+        ttlSeconds,
+        max: MAX_TTL_SECONDS,
+        hint: 'The databases count a time to live in whole seconds, and read 0 differently: "no limit" on Cassandra, "expired at once" elsewhere. 20 years is the most Cassandra takes.',
+        fix: 'Pass whole seconds from 1: { ttlSeconds: 86_400 } for a day; leave ttlSeconds out for no limit.',
+      },
+    );
+  }
+
+  /** The developer error of a feature the database lacks (`prd.5.5`), as `no-scan`. */
+  private _unsupported(code: string, why: string, fix: string): DeveloperError {
+    const driver = this.constructor.name;
+    return new DeveloperError(`leyyo.widecolumn.${code}`, `${driver} (${this.name}) ${why}`, {
+      connection: this.name,
+      driver: this.tech,
+      hint: 'The connection says what its database has: hasTimestamps, hasVersions, hasCellTtl, hasFamilyTtl. What it lacks is refused, never left out silently.',
+      fix,
+    });
+  }
+
+  /** The versions of the cells of a row with their values as text, the newest first. */
+  findVersions(
+    table: string,
+    key: string,
+    options?: WidecolumnVersionsOptions & { readonly as?: 'text' },
+  ): Promise<WidecolumnVersionedRow | undefined>;
+  /** The versions of the cells of a row with their values as bytes, the newest first. */
+  findVersions(
+    table: string,
+    key: string,
+    options: WidecolumnVersionsOptions & { readonly as: 'bytes' },
+  ): Promise<WidecolumnVersionedRow<Uint8Array> | undefined>;
+  /**
+   * The versions of the cells of a row, each with its timestamp, the newest first, at most
+   * `maxVersions` of a cell; `undefined` when the row has no cells (of the columns asked for). A
+   * database that keeps one version gives that one with its timestamp. Versions past the number
+   * the family keeps, and cells whose time to live is over, are never given.
+   * @throws {DeveloperError} `leyyo.widecolumn.no-timestamps` when the database keeps no timestamp,
+   * `leyyo.widecolumn.invalid-table`, `leyyo.widecolumn.invalid-key`,
+   * `leyyo.widecolumn.invalid-column`, `leyyo.widecolumn.invalid-versions`.
+   * @throws {WidecolumnUnavailableError} when the connection is not open, and the other error
+   * classes, mapped from the library's error.
+   */
+  findVersions(
+    table: string,
+    key: string,
+    options: WidecolumnVersionsOptions = {},
+  ): Promise<WidecolumnVersionedRow<WidecolumnValue> | undefined> {
+    return this.measure(
+      'find-versions',
+      () => this._findVersions(table, key, options),
+      (row) => row === undefined,
+    );
+  }
+
+  /** Reads the versions of a row: the work of `findVersions`. */
+  private async _findVersions(
+    table: string,
+    key: string,
+    options: WidecolumnVersionsOptions,
+  ): Promise<WidecolumnVersionedRow<WidecolumnValue> | undefined> {
+    if (!this.hasTimestamps) {
+      throw this._unsupported(
+        'no-timestamps',
+        'sets the time of a write itself and keeps no timestamp a caller can give or read',
+        'Read the latest value with find(table, key), or keep the table on a driver with timestamps (Cassandra, Bigtable, HBase).',
+      );
+    }
+    this._checkTable(table);
+    this._checkKey(key);
+    const columns = this._columnsOf(options.columns);
+    if (options.maxVersions !== undefined) {
+      this._checkVersions(options.maxVersions);
+    }
+    const native = this.getOpenNative('findVersions');
+    let row: WidecolumnRawVersionedRow | undefined;
+    try {
+      row = await this.readVersions(native, table, key, columns, options.maxVersions);
+    } catch (e) {
+      throw this.mapError(e, 'findVersions');
+    }
+    if (row === undefined) {
+      return undefined;
+    }
+    const max = options.maxVersions ?? Infinity;
+    const cells: Record<string, Record<string, WidecolumnCellVersion<WidecolumnValue>[]>> = {};
+    let count = 0;
+    for (const [family, qualifiers] of Object.entries(row.cells)) {
+      for (const [qualifier, versions] of Object.entries(qualifiers)) {
+        if (versions.length === 0 || !this.matches(columns, family, qualifier)) {
+          continue;
+        }
+        cells[family] ??= {};
+        // The newest first, whatever order the driver gave.
+        cells[family][qualifier] = [...versions]
+          .sort((a, b) => b.timestampMs - a.timestampMs)
+          .slice(0, max)
+          .map((v) => ({
+            value: options.as === 'bytes' ? v.value : decoder.decode(v.value),
+            timestampMs: v.timestampMs,
+          }));
+        count++;
+      }
+    }
+    return count === 0 ? undefined : { key: row.key, cells };
   }
 
   /** The row of a key with its values as text, or `undefined` when it has no cells. */
@@ -846,27 +1204,41 @@ export abstract class WidecolumnBase<
   /**
    * Writes cells into a row, creating it when it is missing; other cells of the row stay. The
    * cells of one call are written together, atomically where the database writes a row so.
-   * Nothing for no cells.
+   * Nothing for no cells. `options` give the cells a timestamp (`timestampMs`) and a time to live
+   * (`ttlSeconds`), where the database has them (`hasTimestamps`, `hasCellTtl`).
    * @throws {DeveloperError} `leyyo.widecolumn.invalid-table`, `leyyo.widecolumn.invalid-key`,
-   * `leyyo.widecolumn.invalid-family`, `leyyo.widecolumn.invalid-qualifier`.
+   * `leyyo.widecolumn.invalid-family`, `leyyo.widecolumn.invalid-qualifier`,
+   * `leyyo.widecolumn.invalid-timestamp`, `leyyo.widecolumn.invalid-ttl`,
+   * `leyyo.widecolumn.no-timestamps`, `leyyo.widecolumn.no-cell-ttl`.
    * @throws {WidecolumnUnavailableError} when the connection is not open, and the other error
    * classes, mapped from the library's error.
    */
-  put(table: string, key: string, cells: WidecolumnCells): Promise<void> {
-    return this.measure('put', () => this._putRow(table, key, cells));
+  put(
+    table: string,
+    key: string,
+    cells: WidecolumnCells,
+    options?: WidecolumnWriteOptions,
+  ): Promise<void> {
+    return this.measure('put', () => this._putRow(table, key, cells, options));
   }
 
   /** Writes the cells of a row: the work of `put`. */
-  private async _putRow(table: string, key: string, cells: WidecolumnCells): Promise<void> {
+  private async _putRow(
+    table: string,
+    key: string,
+    cells: WidecolumnCells,
+    options: WidecolumnWriteOptions | undefined,
+  ): Promise<void> {
     this._checkTable(table);
     this._checkKey(key);
     const raw = this._rawCellsOf(cells);
+    const write = this._writeOf(options);
     const native = this.getOpenNative('put');
     if (raw.size === 0) {
       return;
     }
     try {
-      await this.writeRow(native, table, key, raw);
+      await this.writeRow(native, table, key, raw, write);
     } catch (e) {
       throw this.mapError(e, 'put');
     }
@@ -877,20 +1249,31 @@ export abstract class WidecolumnBase<
    * HBase a cell set of many rows), else one `put` per row at once. Each row is written as `put`
    * writes it, atomically on its own; the rows are not one transaction, so a failure may leave
    * some of them written. Rows without cells are skipped. At most `MAX_PUT_MANY_ROWS` (1000) rows,
-   * each key once.
+   * each key once. `options` are those of `put`, for the cells of every row.
    * @throws {DeveloperError} `leyyo.widecolumn.invalid-table`, `leyyo.widecolumn.invalid-key`,
    * `leyyo.widecolumn.invalid-family`, `leyyo.widecolumn.invalid-qualifier`,
-   * `leyyo.widecolumn.too-many-keys`, `leyyo.widecolumn.duplicate-key`.
+   * `leyyo.widecolumn.too-many-keys`, `leyyo.widecolumn.duplicate-key`,
+   * `leyyo.widecolumn.invalid-timestamp`, `leyyo.widecolumn.invalid-ttl`,
+   * `leyyo.widecolumn.no-timestamps`, `leyyo.widecolumn.no-cell-ttl`.
    * @throws {WidecolumnUnavailableError} when the connection is not open, and the other error
    * classes, mapped from the library's error.
    */
-  putMany(table: string, rows: readonly WidecolumnPutRow[]): Promise<void> {
-    return this.measure('put-many', () => this._putRows(table, rows));
+  putMany(
+    table: string,
+    rows: readonly WidecolumnPutRow[],
+    options?: WidecolumnWriteOptions,
+  ): Promise<void> {
+    return this.measure('put-many', () => this._putRows(table, rows, options));
   }
 
   /** Writes many rows: the work of `putMany`. */
-  private async _putRows(table: string, rows: readonly WidecolumnPutRow[]): Promise<void> {
+  private async _putRows(
+    table: string,
+    rows: readonly WidecolumnPutRow[],
+    options: WidecolumnWriteOptions | undefined,
+  ): Promise<void> {
     this._checkTable(table);
+    const write = this._writeOf(options);
     if (rows.length > MAX_PUT_MANY_ROWS) {
       throw new DeveloperError(
         'leyyo.widecolumn.too-many-keys',
@@ -933,6 +1316,7 @@ export abstract class WidecolumnBase<
         native,
         table,
         written.map(([key, cells]) => ({ key, cells })),
+        write,
       );
     } catch (e) {
       throw this.mapError(e, 'putMany');
@@ -1367,17 +1751,21 @@ export abstract class WidecolumnBase<
   protected abstract shut(native: N): Promise<void>;
   /** A cheap call that reaches the server, for `ping`. */
   protected abstract check(native: N): Promise<void>;
-  /** Creates a table with its families when it is missing. */
+  /**
+   * Creates a table with its families when it is missing: each name once, `maxVersions` above 1
+   * only where `hasVersions`, `ttlSeconds` only where `hasFamilyTtl`.
+   */
   protected abstract makeTable(
     native: N,
     table: string,
-    families: readonly string[],
+    families: readonly WidecolumnRawFamily[],
   ): Promise<void>;
   /** Drops a table when it exists. */
   protected abstract removeTable(native: N, table: string): Promise<void>;
   /**
    * Reads the latest value of the cells of a row, limited to `columns` when it is not empty;
-   * `undefined` when the row has none. The base filters the cells by `columns` again.
+   * `undefined` when the row has none. The base filters the cells by `columns` again. A cell whose
+   * time to live is over is never given, also while the database still holds it.
    */
   protected abstract readRow(
     native: N,
@@ -1385,6 +1773,21 @@ export abstract class WidecolumnBase<
     key: string,
     columns: readonly WidecolumnColumn[],
   ): Promise<WidecolumnRawRow | undefined>;
+  /**
+   * Reads the versions of the cells of a row with their timestamps, limited to `columns` when it
+   * is not empty and to `maxVersions` of a cell when given; `undefined` when the row has none.
+   * Never called when `hasTimestamps` is `false`. Versions past the number the family keeps and
+   * cells whose time to live is over are never given. The base sorts the versions, cuts them at
+   * `maxVersions` and filters the cells again.
+   */
+  protected abstract readVersions(
+    native: N,
+    table: string,
+    key: string,
+    columns: readonly WidecolumnColumn[],
+    maxVersions: number | undefined,
+  ): Promise<WidecolumnRawVersionedRow | undefined>;
+
   /**
    * Reads the rows of `keys` (unique, not empty), each as `readRow` does; rows without cells are
    * left out. By default one `readRow` per key at once; a driver whose database reads many keys
@@ -1408,16 +1811,22 @@ export abstract class WidecolumnBase<
     native: N,
     table: string,
     rows: readonly { readonly key: string; readonly cells: WidecolumnRawCells }[],
+    write: WidecolumnRawWrite = {},
   ): Promise<void> {
-    await Promise.all(rows.map((r) => this.writeRow(native, table, r.key, r.cells)));
+    await Promise.all(rows.map((r) => this.writeRow(native, table, r.key, r.cells, write)));
   }
 
-  /** Writes the cells of a row together; never called with no cells. */
+  /**
+   * Writes the cells of a row together; never called with no cells. `write` holds a timestamp only
+   * where `hasTimestamps`, a time to live only where `hasCellTtl`; a driver that sets a flag
+   * honours the field.
+   */
   protected abstract writeRow(
     native: N,
     table: string,
     key: string,
     cells: WidecolumnRawCells,
+    write?: WidecolumnRawWrite,
   ): Promise<void>;
   /**
    * Writes the cells of a row together only while the cell of `check` holds its value (or is

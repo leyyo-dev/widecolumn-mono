@@ -13,17 +13,33 @@ import {
   type WidecolumnRange,
   type WidecolumnRawCells,
   type WidecolumnRawCheck,
+  type WidecolumnRawFamily,
   type WidecolumnRawRow,
+  type WidecolumnRawVersionedRow,
+  type WidecolumnRawWrite,
   type WidecolumnOptions,
   type WidecolumnSettings,
 } from '@leyyo/widecolumn';
 
 /** A call the fake driver got. */
 type FakeCall =
-  | { op: 'makeTable'; table: string; families: readonly string[] }
+  | { op: 'makeTable'; table: string; families: readonly WidecolumnRawFamily[] }
   | { op: 'removeTable'; table: string }
   | { op: 'readRow'; table: string; key: string; columns: readonly WidecolumnColumn[] }
-  | { op: 'writeRow'; table: string; key: string; cells: WidecolumnRawCells }
+  | {
+      op: 'writeRow';
+      table: string;
+      key: string;
+      cells: WidecolumnRawCells;
+      write?: WidecolumnRawWrite;
+    }
+  | {
+      op: 'readVersions';
+      table: string;
+      key: string;
+      columns: readonly WidecolumnColumn[];
+      maxVersions: number | undefined;
+    }
   | { op: 'removeRow'; table: string; key: string; columns: readonly WidecolumnColumn[] }
   | {
       op: 'writeRowIf';
@@ -45,7 +61,7 @@ type FakeCall =
 /** A fake native client: what was called, and what the next call gives or throws. */
 export interface FakeClient {
   readonly calls: FakeCall[];
-  next?: WidecolumnRawRow | WidecolumnRawRow[] | Error | undefined;
+  next?: WidecolumnRawRow | WidecolumnRawRow[] | WidecolumnRawVersionedRow | Error | undefined;
   isClosed: boolean;
 }
 
@@ -71,6 +87,8 @@ function isFakeLibraryError(e: unknown): e is FakeLibraryError {
 /** What `.native(...)` gives the fake driver. */
 export interface FakeNative {
   readonly hasScan?: boolean;
+  /** Whether the fake has timestamps, versions and both kinds of time to live; none by default. */
+  readonly hasAll?: boolean;
 }
 
 /** The setup of `FakeDatabase`: `.configure({})`, `.native(...)`, `.attach()`. */
@@ -92,6 +110,10 @@ export class FakeDatabase extends WidecolumnBase<FakeClient> {
   /** The clients `open` gave, in order. */
   readonly clients: FakeClient[] = [];
   override readonly hasScan: boolean;
+  override readonly hasTimestamps: boolean;
+  override readonly hasVersions: boolean;
+  override readonly hasCellTtl: boolean;
+  override readonly hasFamilyTtl: boolean;
 
   static create(name?: string): FakeSetup {
     return new FakeSetup(
@@ -109,6 +131,11 @@ export class FakeDatabase extends WidecolumnBase<FakeClient> {
   ) {
     super('fake', name, settings, library, hooks);
     this.hasScan = library?.hasScan ?? true;
+    const hasAll = library?.hasAll ?? false;
+    this.hasTimestamps = hasAll;
+    this.hasVersions = hasAll;
+    this.hasCellTtl = hasAll;
+    this.hasFamilyTtl = hasAll;
   }
 
   /** The time limit of one operation, as a driver reads it (`timeoutMs` of the base). */
@@ -144,7 +171,7 @@ export class FakeDatabase extends WidecolumnBase<FakeClient> {
   protected async makeTable(
     native: FakeClient,
     table: string,
-    families: readonly string[],
+    families: readonly WidecolumnRawFamily[],
   ): Promise<void> {
     native.calls.push({ op: 'makeTable', table, families });
     await this._next(native);
@@ -170,9 +197,25 @@ export class FakeDatabase extends WidecolumnBase<FakeClient> {
     table: string,
     key: string,
     cells: WidecolumnRawCells,
+    write: WidecolumnRawWrite = {},
   ): Promise<void> {
-    native.calls.push({ op: 'writeRow', table, key, cells });
+    native.calls.push(
+      Object.keys(write).length === 0
+        ? { op: 'writeRow', table, key, cells }
+        : { op: 'writeRow', table, key, cells, write },
+    );
     await this._next(native);
+  }
+
+  protected async readVersions(
+    native: FakeClient,
+    table: string,
+    key: string,
+    columns: readonly WidecolumnColumn[],
+    maxVersions: number | undefined,
+  ): Promise<WidecolumnRawVersionedRow | undefined> {
+    native.calls.push({ op: 'readVersions', table, key, columns, maxVersions });
+    return (await this._next(native)) as WidecolumnRawVersionedRow | undefined;
   }
 
   protected async removeRow(
