@@ -390,3 +390,7 @@ the other form is refused with the fix that names the one the database has
 collection has not run; a time to live of 0, which the databases read in opposite ways, is refused.
 
 **widecolumn-u187** widecolumn-t175, widecolumn-t176, widecolumn-t177, widecolumn-t182
+
+- **widecolumn-e190** widecolumn-t46, widecolumn-t189 — a prefix scan of HBase gives only the keys
+  of the prefix: the REST scanner's own prefix (`/<table>/<prefix>*`) reads on to the end of the
+  table on HBase 2.1, so the driver sends the prefix as a range of keys.

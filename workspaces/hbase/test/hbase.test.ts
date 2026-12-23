@@ -104,6 +104,47 @@ describe.skipIf(url !== undefined)('HBase on a fake REST server', () => {
       assert.ok(!headers.includes('correlation-id'));
     });
 
+    test('[widecolumn-t189] a prefix scan sends the range of its keys, never the prefix of the scanner', async () => {
+      const db = WidecolumnHbase.create('prefix').configure({ url: 'https://hbase:8080' }).attach();
+      await db.connect();
+      await db.createTable('p', ['f']);
+      await db.putMany(
+        'p',
+        ['a-1', 'b-1', 'b-2', 'c-1'].map((key) => ({ key, cells: { f: { q: key } } })),
+      );
+      const queryOf = (index: number): [string, [string, string][]] => {
+        const sent = new URL(server.sent.at(index)?.url ?? '');
+        return [sent.pathname, [...sent.searchParams.entries()]];
+      };
+      // The scanner of HBase 2.1 reads on after the keys of `/<table>/b-*`: c-1 would be a row.
+      assert.deepEqual(
+        (await db.scan('p', { prefix: 'b-' })).map((r) => r.key),
+        ['b-1', 'b-2'],
+      );
+      testMatch.same(queryOf(-1), [
+        '/p/*',
+        [
+          ['limit', '100'],
+          ['startrow', 'b-'],
+          ['endrow', 'b.'],
+        ],
+      ]);
+      assert.deepEqual(
+        (await db.scan('p', { prefix: 'b-', after: 'b-1' })).map((r) => r.key),
+        ['b-2'],
+      );
+      testMatch.same(queryOf(-1), [
+        '/p/*',
+        [
+          ['limit', '100'],
+          ['startrow', 'b-1\u0000'],
+          ['endrow', 'b.'],
+        ],
+      ]);
+      // A range without rows is an empty cell set, no error.
+      assert.deepEqual(await db.scan('p', { prefix: 'x-' }), []);
+    });
+
     test('[widecolumn-t181] sends VERSIONS and TTL in the schema, the timestamp in each cell, and asks for versions with v', async () => {
       const db = WidecolumnHbase.create('versions')
         .configure({ url: 'https://hbase:8080' })

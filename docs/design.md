@@ -354,3 +354,27 @@ options?)` attaches a `WidecolumnHook` (`= SourceHook`) or a transport; the base
     - The driver methods: `makeTable` gets `WidecolumnRawFamily[]`, `writeRow` and `writeRows` a
       `WidecolumnRawWrite`, and every driver implements `readVersions` (a stub where `hasTimestamps` is `false`, as `scanRows` where `hasScan` is). The metrics
       count `find-versions` as its own operation.
+
+## A prefix scan of HBase is a key range (2026-12-23, widecolumn-188)
+
+- The first run of the contract suite on a real HBase (2.1.2, `ly-hbase`, the REST server) failed
+  widecolumn-t46: `scan(table, { prefix: 'b-' })` gave `b-1`, `b-2` and `c-1`. The driver was
+  wrong, and its fake REST server with it: the driver sent the scanner's own prefix
+  (`GET /<table>/b-*`), which the fake read as a filter. The real server takes that prefix only as
+  the first row (when no `startrow` is given) and reads on to the end of the table; it adds a
+  prefix filter only when the request has a `filter` parameter too. Checked on the server:
+  `b-*` gives `b-1, b-2, c-1`; `b-*` with `endrow=b.` or `*` with `startrow=b-&endrow=b.` gives
+  `b-1, b-2`; a range without rows answers 200 with an empty cell set, not 404.
+- The driver now always scans `/<table>/*` and sends a prefix as `startrow` = the prefix and
+  `endrow` = the first key after its keys, as it already did for a prefix with `after`. A key
+  range does not depend on the server's version; a `filter=PrefixFilter(...)` would (decision of
+  the agent). A 404 for an empty range is still read as no rows.
+- The fake REST server answers as HBase 2.1.2 does: the path prefix is the first row only, an
+  empty range is `200 {"Row":[]}`, keys compare by their UTF-8 bytes. With the old driver the fake
+  suite now fails widecolumn-t46 as the real server did. widecolumn-t189 checks the request.
+- Siblings: Azure Table Storage already sends a key range; Bigtable passes the prefix to its
+  library, which reads it as a range (passed on the emulator in the same run); Cassandra has no
+  scan.
+- Not changed: the first key after a prefix is its last UTF-16 unit plus one (`_after`, the same in
+  the Azure and Bigtable drivers), which is not the next key in UTF-8 byte order for a prefix that
+  ends at U+D7FF or U+FFFF.

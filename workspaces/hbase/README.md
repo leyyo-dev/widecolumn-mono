@@ -80,6 +80,13 @@ compare, `304 Not Modified` when it differs), atomic on the region server:
   can't be sent and is a developer error (`leyyo.widecolumn.invalid-check`).
 - `deleteIf` of a whole row deletes all the families of the table (one schema read first).
 
+`scan` is the stateless scanner of the REST server (`GET /<table>/*?startrow=&endrow=&limit=`):
+`startrow` is inclusive, `endrow` exclusive. A `prefix` is sent as the range of its keys
+(`startrow` = the prefix, `endrow` = the first key after them), never as the scanner's own prefix
+(`/<table>/<prefix>*`): on HBase 2.1 that only starts at the prefix and reads on to the end of the
+table, since the server filters by the prefix only together with a `filter` parameter
+(widecolumn-t46 on a real server, widecolumn-t189). A range without rows is an empty cell set.
+
 ## Transport security
 
 **Behaviour change (2026-12-02, common-1660):** the calls go through `HttpClient` of

@@ -277,21 +277,28 @@ export class FakeHbaseServer extends HttpClientProvider<undefined> {
     return this._text(200, '');
   }
 
+  /**
+   * The stateless scanner as HBase 2.1.2 answers (checked on a real server, 2026-12-23): the
+   * prefix of the path (`/<table>/<prefix>*`) is only the first row when there is no `startrow`,
+   * never a filter, so the scan reads on past the keys of the prefix up to `endrow`; a range
+   * without rows is an empty cell set with 200.
+   */
   private _scan(table: FakeTable, prefix: string, query: URLSearchParams): HttpClientReply {
-    const start = query.get('startrow');
+    const start = query.get('startrow') ?? (prefix === '' ? null : prefix);
     const end = query.get('endrow');
     const limit = Number(query.get('limit') ?? '1000');
     const columns = query.getAll('column');
     const keys = [...table.rows.keys()].sort((a, b) =>
       Buffer.compare(encoder.encode(a), encoder.encode(b)),
     );
+    const before = (a: string, b: string): boolean =>
+      Buffer.compare(encoder.encode(a), encoder.encode(b)) < 0;
     const rows: { key: string; Cell: { column: string; $: string }[] }[] = [];
     for (const key of keys) {
       if (
         rows.length >= limit ||
-        !key.startsWith(prefix) ||
-        (start !== null && key < start) ||
-        (end !== null && key >= end)
+        (start !== null && before(key, start)) ||
+        (end !== null && !before(key, end))
       ) {
         continue;
       }
@@ -300,7 +307,7 @@ export class FakeHbaseServer extends HttpClientProvider<undefined> {
         rows.push({ key: this._b64(key), Cell: cells });
       }
     }
-    return rows.length === 0 ? this._text(404, 'Not found') : this._json(200, { Row: rows });
+    return this._json(200, { Row: rows });
   }
 
   /** The versions of a cell that are not past the `TTL` of its family, the newest first. */

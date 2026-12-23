@@ -376,16 +376,17 @@ export class WidecolumnHbase extends WidecolumnBase<
     range: WidecolumnRange,
   ): Promise<WidecolumnRawRow[]> {
     const { prefix, start, end, after, limit, columns } = range;
-    // With `after` the prefix becomes a range of keys, so the scanner takes one start row.
-    const isGlob = prefix !== undefined && after === undefined;
-    const path = `${this._table(table)}/${isGlob ? this._segment(prefix) : ''}*`;
+    // A prefix is sent as the range of its keys, [prefix, the first key after them): the scanner's
+    // own prefix (`/<table>/<prefix>*`) only starts at the prefix and reads on to the end of the
+    // table on HBase 2.1 (it filters by the prefix only together with a `filter` parameter).
+    const path = `${this._table(table)}/*`;
     const query: Record<string, string | string[]> = { limit: String(limit) };
     // The smallest key after `after` in byte order is `after` with a 0 byte.
-    const first = after === undefined ? start : `${after}\u0000`;
+    const first = after === undefined ? (prefix ?? start) : `${after}\u0000`;
     if (first !== undefined) {
       query['startrow'] = first;
     }
-    const last = prefix !== undefined && after !== undefined ? this._after(prefix) : end;
+    const last = prefix === undefined ? end : this._after(prefix);
     if (last !== undefined) {
       query['endrow'] = last;
     }
@@ -401,7 +402,8 @@ export class WidecolumnHbase extends WidecolumnBase<
       });
       return this._rowsOf(response.body);
     } catch (e) {
-      // The scanner answers 404 for a range without rows.
+      // A range without rows is an empty cell set (HBase 2.1); a server that answers 404 for it
+      // is read the same way, a missing table apart.
       if (this._statusOf(e) === 404 && (await this._hasTable(native, table))) {
         return [];
       }

@@ -53,7 +53,7 @@
       "target": "Apache HBase (dajobe/hbase)",
       "kind": "container",
       "date": "2026-12-23",
-      "result": "fail",
+      "result": "pass",
       "tests": 41
     }
   ]

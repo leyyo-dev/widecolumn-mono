@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.25 (2026-12-23)
+
+real-server fixes: an HBase prefix scan sends a key range; the VictoriaMetrics suite flushes before it reads (widecolumn-188, timeseries-216)
+
 ## 2.0.24 (2026-12-23)
 
 tests: suites against real servers record their run with vitestKit.useRealRun (site-33)
