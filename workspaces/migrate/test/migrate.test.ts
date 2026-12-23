@@ -7,6 +7,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import {
   config,
   connections,
+  developerWarnings,
   Logger,
   packageAssets,
   tasks,
@@ -289,7 +290,13 @@ describe('migrations at start', () => {
     }
   });
 
-  test('[widecolumn-t137] WIDECOLUMN_MIGRATE_ON_START opens the connections that have steps; one without stays for its first call', async () => {
+  test('[widecolumn-t137] WIDECOLUMN_MIGRATE_ON_START opens the connections that have steps; one without stays for its first call; a connection attached after the pass is warned of once (record-39)', async () => {
+    developerWarnings.$testReset();
+    const warn = vi.spyOn(developerWarnings, 'warn');
+    const lateWarnings = (): unknown[] =>
+      warn.mock.calls
+        .filter((c) => c[0] === 'leyyo.widecolumn.migrate.late-source')
+        .map((c) => c[2]);
     config.$testReset();
     config.load({
       sources: [
@@ -308,9 +315,22 @@ describe('migrations at start', () => {
       testMatch.same(ran, ['1']);
       testMatch.same([main.isConnected, other.isConnected], [true, false]);
       assert.equal(main.native.has('rides'), true);
+      // record-39: one attached after the pass got no migrations in this start; it is said, and
+      // nothing is opened or run for it.
+      assert.equal(lateWarnings().length, 0);
+      const late = WidecolumnMemory.create('late').configure({ eager: false }).attach();
+      testMatch.like(lateWarnings(), [
+        { connection: 'late', driver: late.tech, skipped: ['migrations'] },
+      ]);
+      assert.equal(late.isConnected, false);
+      testMatch.same(ran, ['1']);
     } finally {
       await host.close();
       connections.$testReset();
     }
+    // Stopped: the host ended the watch, the observer with it.
+    WidecolumnMemory.create('after-stop').configure({ eager: false }).attach();
+    assert.equal(lateWarnings().length, 1);
+    warn.mockRestore();
   });
 });

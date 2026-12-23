@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.19 (2026-12-23)
+
+a source attached after the start is opened, health-checked and closed (record-39)
+
 ## 2.0.18 (2026-12-23)
 
 tests: suites against real servers record their run with vitestKit.useRealRun (site-33)

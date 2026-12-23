@@ -378,3 +378,51 @@ options?)` attaches a `WidecolumnHook` (`= SourceHook`) or a transport; the base
 - Not changed: the first key after a prefix is its last UTF-16 unit plus one (`_after`, the same in
   the Azure and Bigtable drivers), which is not the next key in UTF-8 byte order for a prefix that
   ends at U+D7FF or U+FFFF.
+
+## A connection attached after `WidecolumnHost.connect` ran (2026-12-23, record-39)
+
+- A connection attached after `WidecolumnHost.connect` ran (decided by proposal 2026-12-23, by the
+  session that works the todo, not by the user yet; record-39 of leyyo/common-mono; the same design
+  as `CacheHost` of cache-mono and `SearchHost` of search-mono): the host opens what is attached
+  late, instead of the application declaring `before: [WidecolumnHost]` on its hook (which works,
+  and stays allowed). Before, such a connection was never registered with `connections`, had no
+  health check, was never opened when eager, and its first call failed as unavailable. The pool
+  tells the host of every attach through the pool's own watch, `widecolumns.$leyyo.watch`
+  (`createAttachWatch` of `@leyyo/core` 2.0.269, the floor of `@leyyo/widecolumn` since; the host
+  watches from the moment it took its list until its shutdown hook). The host registers it with
+  `connections` in the attach itself, so its first call opens it (one shared open) whichever hook
+  uses it first, and gives it its health check, `widecolumn-<name>`; reading its config and
+  `connections.start` (the open of an eager one) run in the background.
+  `WidecolumnHost.connectLate`, a hook of `ready` and of `verify` (after every ready hook), waits
+  for them and throws the first failure, so a wrong config or an eager required one that cannot open
+  fails the start with its own error, never silently. After `verify` nothing waits: the failure is
+  logged as an error (`A wide-column connection attached after the start failed`) and the call fails
+  with it; the next one tries again. The shutdown hook closes everything attached, late ones
+  included, and ends the watch: one attached after it is not opened. Not covered: a host that is
+  itself first loaded inside a hook (a plain `import()` with no static import of `@leyyo/widecolumn`
+  anywhere) has no bootstrap hook in that start, so nothing watches. Known limit, kept on purpose
+  (record-39): a connection attached while the application runs gets no decorated classes; what the
+  start binds to the connections it finds is not bound again. Tests: widecolumn-t195 …
+  widecolumn-t197 (`workspaces/base/test/late-attach.test.ts`, on the fake driver).
+- A connection attached after a pass of the migrate hosts ran is warned of (decided by proposal
+  2026-12-23, by the session that works the todo, not by the user yet; record-39, its first
+  sub-item; the key shape of `leyyo.sql.migrate.late-source` of sql-mono).
+  `WidecolumnMigrateHost.migrate` and `WidecolumnSeedHost.seed` are one bootstrap pass each, with no
+  late pass: a connection attached after `migrate` ran gets no migrations in that start, one
+  attached after `seed` ran no seeds either. That is still so; what changed is that it is no longer
+  silent: `WidecolumnMigrateHost.migrate` (not in a task) observes the pool's watch (`observe` of
+  `AttachWatch`, `@leyyo/core` 2.0.270, the floor of `@leyyo/widecolumn-migrate` since: told after
+  `WidecolumnHost` took the connection, cannot refuse or break the attach), and an attach after a
+  pass logs the developer warning `leyyo.widecolumn.migrate.late-source` (`skipped`, `hint`, `fix`),
+  once per name: `skipped` names `migrations` when `WIDECOLUMN_MIGRATE_ON_START` is on and the
+  migrate pass ran, `seeds` when `WIDECOLUMN_SEED_ON_START` is on and the seed pass ran. So one
+  attached in a bootstrap hook between the two passes is warned of its migrations only: it still
+  gets its seeds, unmigrated. Not a warning when nothing is skipped: the check of the history alone
+  (`WIDECOLUMN_MIGRATE_SHOULD_CHECK`, on by default) would make every application that attaches at
+  runtime warn, for a step that only warns itself. The warning opens nothing and counts no pending
+  steps (that needs the history, so an open connection); the fix it names is
+  `widecolumnMigrate.migrate(['--<tech>', name])` (and `seed`) after the attach, or attaching before
+  the host (`@OnBootstrap({ before: [WidecolumnHost] })`). Unlike sql, document and search there is
+  no late pass that runs the steps of one attached inside a later hook; that stays open in
+  record-39. `WidecolumnHost`'s `unwatch()` at shutdown ends the observer. No test id was reserved
+  for it: it is asserted inside an existing test of `workspaces/migrate/test/migrate.test.ts`.

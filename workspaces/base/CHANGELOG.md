@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.40 (2026-12-23)
+
+a source attached after the start is opened, health-checked and closed (record-39)
+
 ## 2.0.39 (2026-12-23)
 
 widecolumn: timestamps and versions of a cell (findVersions, maxVersions) and a time to live per write or per family, refused clearly where a database lacks them (widecolumn-1, widecolumn-2)
