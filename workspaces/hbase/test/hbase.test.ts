@@ -19,6 +19,7 @@ import {
   WidecolumnHbase,
   WidecolumnHbaseConfig,
 } from '@leyyo/widecolumn-hbase';
+import { vitestKit } from '@leyyo/test/vitest';
 import { FakeHbaseServer } from './fake-server.ts';
 
 // The server tests run when WIDECOLUMN_HBASE_URL is set (the REST server, http://host:8080), with
@@ -28,6 +29,11 @@ const env = testTool.envOf('WIDECOLUMN_HBASE');
 const url = env['url'];
 
 describe.skipIf(url === undefined)('HBase server', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/widecolumn-hbase',
+    target: 'Apache HBase (dajobe/hbase)',
+    kind: 'container',
+  });
   beforeAll(() => {
     AxiosProvider.create().client({ timeoutMs: 30_000 }).attach();
   });

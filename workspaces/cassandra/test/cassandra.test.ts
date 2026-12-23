@@ -29,6 +29,7 @@ import {
   type WidecolumnCassandraOptions,
 } from '@leyyo/widecolumn-cassandra';
 import { cassandra } from '@leyyo/widecolumn-cassandra/sdk';
+import { vitestKit } from '@leyyo/test/vitest';
 
 // The server tests run when WIDECOLUMN_CASSANDRA_CONTACT_POINTS is set (127.0.0.1:39042,
 // ly-scylla), with _LOCAL_DATA_CENTER, _KEYSPACE, _USER and _PASSWORD as the server needs; skipped
@@ -48,6 +49,11 @@ afterEach(() => {
 });
 
 describe.skipIf(points === undefined)('Cassandra server', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/widecolumn-cassandra',
+    target: 'ScyllaDB 6.2 (scylladb/scylla:6.2)',
+    kind: 'container',
+  });
   beforeAll(async () => {
     const { contactPoints, localDataCenter, keyspace, user, password } = options;
     const client = new cassandra.Client({

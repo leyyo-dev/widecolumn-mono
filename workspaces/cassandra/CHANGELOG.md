@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.30 (2026-12-23)
+
+tests: suites against real servers record their run with vitestKit.useRealRun (site-33)
+
 ## 2.0.29 (2026-12-23)
 
 widecolumn: testing and drivers need @leyyo/widecolumn 2.0.39

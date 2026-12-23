@@ -113,6 +113,11 @@ standard TC39 decorators, `@leyyo/core` imported first.
   | `WIDECOLUMN_BIGTABLE_PROJECT_ID`, `_INSTANCE_ID` without an endpoint: Bigtable itself, with ADC          | none                   |
   | `WIDECOLUMN_HBASE_URL`, `_NAMESPACE`, `_USER`, `_PASSWORD`                                               | `ly-hbase` (amd64)     |
   | `WIDECOLUMN_AZURE_CONNECTION_STRING`                                                                     | `ly-azurite`           |
+- A run against the real servers is recorded in `docs/real-runs.json`: every suite gated on a
+  server's keys says what it runs against (`vitestKit.useRealRun(...)` of `@leyyo/test/vitest`,
+  first in its `describe`). Record with a full run, the server keys set and `LEYYO_REAL_RUNS=1`
+  (`LEYYO_REAL_RUNS=1 npm test`), never with a filter (`-t`, one file): the line counts the tests
+  that ran. Without the switch nothing is written.
 
 ## Before committing
 

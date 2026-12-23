@@ -18,6 +18,7 @@ import {
   WidecolumnAzureConfig,
 } from '@leyyo/widecolumn-azure';
 import { azureTables } from '@leyyo/widecolumn-azure/sdk';
+import { vitestKit } from '@leyyo/test/vitest';
 
 // The server tests run when WIDECOLUMN_AZURE_CONNECTION_STRING is set, e.g. the full
 // connection string of ly-azurite, with `TableEndpoint=http://127.0.0.1:40002/devstoreaccount1`;
@@ -29,6 +30,11 @@ afterEach(() => {
 });
 
 describe.skipIf(connectionString === undefined)('Azure Table Storage', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/widecolumn-azure',
+    target: 'Azurite 3.38.0 (mcr.microsoft.com/azure-storage/azurite, Table)',
+    kind: 'emulator',
+  });
   widecolumnSuite(2, {
     attach: (name) =>
       WidecolumnAzure.create(name)

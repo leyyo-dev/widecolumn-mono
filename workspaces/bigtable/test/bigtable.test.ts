@@ -19,6 +19,7 @@ import {
   WidecolumnBigtableConfig,
   type WidecolumnBigtableOptions,
 } from '@leyyo/widecolumn-bigtable';
+import { vitestKit } from '@leyyo/test/vitest';
 
 // The tests run when WIDECOLUMN_BIGTABLE_INSTANCE_ID is set, with _PROJECT_ID: against the emulator
 // when WIDECOLUMN_BIGTABLE_API_ENDPOINT is set too (localhost:38086, ly-bigtable-emulator), else
@@ -37,6 +38,11 @@ afterEach(() => {
 });
 
 describe.skipIf(instance === undefined || endpoint === undefined)('Bigtable emulator', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/widecolumn-bigtable',
+    target: 'Bigtable emulator (gcr.io/google.com/cloudsdktool/google-cloud-cli:emulators)',
+    kind: 'emulator',
+  });
   widecolumnSuite(2, {
     attach: (name) => WidecolumnBigtable.create(name).configure(options).attach(),
     gaps: {
@@ -46,6 +52,11 @@ describe.skipIf(instance === undefined || endpoint === undefined)('Bigtable emul
 });
 
 describe.skipIf(instance === undefined || endpoint !== undefined)('Bigtable', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/widecolumn-bigtable',
+    target: 'Google Cloud Bigtable',
+    kind: 'account',
+  });
   widecolumnSuite(3, {
     attach: (name) => WidecolumnBigtable.create(name).configure(options).attach(),
   });

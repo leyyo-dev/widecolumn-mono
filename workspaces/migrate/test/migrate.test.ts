@@ -28,6 +28,7 @@ import {
   widecolumnMigrations,
   widecolumnSeeds,
 } from '@leyyo/widecolumn-migrate';
+import { vitestKit } from '@leyyo/test/vitest';
 
 let appDir = '';
 
@@ -172,6 +173,11 @@ const env = testTool.envOf('WIDECOLUMN_CASSANDRA');
 const points = env['contactPoints'];
 
 describe.skipIf(points === undefined)('Cassandra', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/widecolumn-migrate',
+    target: 'ScyllaDB 6.2 (scylladb/scylla:6.2)',
+    kind: 'container',
+  });
   const keyspace = env['keyspace'] ?? 'leyyo_test';
   const options = {
     contactPoints: (points ?? 'localhost').split(';').map((i) => i.trim()),
