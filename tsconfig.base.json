@@ -2,6 +2,7 @@
 // (editor, x:type, ESLint, tests) and builds with its own tsconfig.build.json.
 {
   "compilerOptions": {
+    "plugins": [{ "name": "@leyyo/cli-ts" }],
     // With nodenext, moduleResolution becomes nodenext as well.
     "module": "nodenext",
     // Same as the default (es2025) but pinned on purpose: with ESNext, TS would not transform
