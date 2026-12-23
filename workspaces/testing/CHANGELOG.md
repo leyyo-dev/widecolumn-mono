@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.13 (2026-12-23)
+
+widecolumn: testing and drivers need @leyyo/widecolumn 2.0.39
+
 ## 2.0.12 (2026-12-23)
 
 widecolumn: timestamps and versions of a cell (findVersions, maxVersions) and a time to live per write or per family, refused clearly where a database lacks them (widecolumn-1, widecolumn-2)
