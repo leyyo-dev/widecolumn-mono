@@ -157,7 +157,10 @@ export default defineConfig(
   {
     // Every decorator of a class or a member on its own line above it (cli-672).
     plugins: { leyyo: leyyo },
-    rules: { 'leyyo/decorator-own-line': 'error' },
+    rules: {
+      'leyyo/decorator-own-line': 'error',
+      'leyyo/developer-warning-key': 'error',
+    },
   },
   prettier,
 );
