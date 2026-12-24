@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.23 (2026-12-24)
+
+migrate: the history is made under the lock, so a missing lock store is found at start also while an optional source is down (document-t349, widecolumn-t203)
+
 ## 2.0.22 (2026-12-24)
 
 migrate: an optional source that is down at start stops nothing, its steps run on its return

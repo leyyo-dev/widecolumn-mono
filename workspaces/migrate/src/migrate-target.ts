@@ -60,10 +60,12 @@ export class WidecolumnMigrateTarget implements MigrateTarget<WidecolumnBase> {
    * @throws {DeveloperError} when the application attached no lock store (`LockRecords`, `LockCache` or `locks.attach`).
    */
   async locked<T>(work: (session: MigrateSession<WidecolumnBase>) => Promise<T>): Promise<T> {
-    await this._db.createTable(WIDECOLUMN_MIGRATE_TABLE, ['step']);
     return migrateLock.hold(
-      (held) =>
-        work({
+      async (held) => {
+        // Under the lock, which is asked for first: a missing lock store is found at the start also
+        // while an optional connection is down.
+        await this._db.createTable(WIDECOLUMN_MIGRATE_TABLE, ['step']);
+        return work({
           applied: () => this._applied(),
           apply: async (step: MigrateStep<WidecolumnBase>): Promise<number> => {
             // Another process may hold the lock by now: no step runs without it.
@@ -83,7 +85,8 @@ export class WidecolumnMigrateTarget implements MigrateTarget<WidecolumnBase> {
             });
             return durationMs;
           },
-        }),
+        });
+      },
       { connection: `${this.tech}/${this.name}` },
     );
   }

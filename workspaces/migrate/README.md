@@ -114,7 +114,8 @@ running; its migrations always before its seeds, and a failing step stops the st
 An optional connection (`.optional()`) that is down at start stops nothing: the other connections
 get their steps, a warning is logged, and its own run when it is back, the migrations before the
 seeds, retried until they succeed (widecolumn-t201). A required one that is down stops the start
-(widecolumn-t202).
+(widecolumn-t202). A missing lock store stops the start also while
+the optional one is down (widecolumn-t203).
 
 A connection attached while the application runs gets nothing by itself, since no start is left to
 fail, and a developer warning says so once per connection: `leyyo.widecolumn.migrate.late.source`,

@@ -611,6 +611,28 @@ describe('migrations at start', () => {
     }
   });
 
+  test('[widecolumn-t203] a missing lock store stops the start also while an optional source with steps is down: a mistake of the setup is not found only when it is back', async () => {
+    const ran: string[] = [];
+    loadOnStart();
+    locks.$testReset();
+    lateSteps('reports', ran);
+    FlakyMemory.down.add('reports');
+    FlakyMemory.create('reports').configure({}).optional().attach();
+    const lifecycle = testTool.lifecycle([
+      WidecolumnSeedHost,
+      WidecolumnMigrateHost,
+      WidecolumnHost,
+    ]);
+    try {
+      const error = (await testTool.rejectionOf(lifecycle.start())) as DeveloperError;
+      assert.equal(error.code, 'leyyo.migrate.no-lock-store');
+      testMatch.same(ran, []);
+    } finally {
+      FlakyMemory.down.clear();
+      connections.$testReset();
+    }
+  });
+
   test('[widecolumn-t202] a required wide-column connection that is down for its steps stops the start, also next to an optional one that is down', async () => {
     const ran: string[] = [];
     loadOnStart();
