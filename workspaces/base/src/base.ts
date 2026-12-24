@@ -1500,7 +1500,7 @@ export abstract class WidecolumnBase<
       }
     }
     throw new WidecolumnTimeoutError(
-      `Wide-column database ${this.name} could not increment: other writers won every attempt`,
+      'Wide-column database {{connection}} could not increment: other writers won every attempt',
       {
         connection: this.name,
         driver: this.tech,
@@ -1532,7 +1532,7 @@ export abstract class WidecolumnBase<
 
   /** The message of a counter cell that cannot be incremented. */
   private _counterMessage(why: string): string {
-    return `Wide-column database ${this.name} could not increment the cell: it ${why}`;
+    return `Wide-column database {{connection}} could not increment the cell: it ${why}`;
   }
 
   /**

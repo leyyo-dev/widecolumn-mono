@@ -1,5 +1,6 @@
 import { BaseError, ErrorDef } from '@leyyo/core';
 import { FQN } from '../namespace.ts';
+import { WIDECOLUMN_INTERNAL_PARAMS } from './internal-params.ts';
 
 /**
  * The database refused the credentials, or they have no right to what was asked: a problem of the
@@ -7,5 +8,6 @@ import { FQN } from '../namespace.ts';
  */
 @ErrorDef(FQN, {
   message: 'Wide-column database {{connection}} refused the credentials or a right ({{op}})',
+  internalParams: WIDECOLUMN_INTERNAL_PARAMS,
 })
 export class WidecolumnAuthenticationError extends BaseError {}

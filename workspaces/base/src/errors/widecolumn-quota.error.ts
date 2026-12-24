@@ -1,5 +1,6 @@
 import { ErrorDef, TooManyRequestsError } from '@leyyo/core';
 import { FQN } from '../namespace.ts';
+import { WIDECOLUMN_INTERNAL_PARAMS } from './internal-params.ts';
 
 /**
  * A rate limit, a quota or a throughput limit of the server stopped the operation (throttling);
@@ -10,5 +11,6 @@ import { FQN } from '../namespace.ts';
 @ErrorDef(FQN, {
   message:
     'Wide-column database {{connection}} refused the operation: a limit was reached ({{op}})',
+  internalParams: WIDECOLUMN_INTERNAL_PARAMS,
 })
 export class WidecolumnQuotaError extends TooManyRequestsError {}
