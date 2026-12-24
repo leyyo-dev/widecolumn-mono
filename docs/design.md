@@ -406,14 +406,14 @@ options?)` attaches a `WidecolumnHook` (`= SourceHook`) or a transport; the base
   widecolumn-t197 (`workspaces/base/test/late-attach.test.ts`, on the fake driver).
 - A connection attached after a pass of the migrate hosts ran is warned of (decided by proposal
   2026-12-23, by the session that works the todo, not by the user yet; record-39, its first
-  sub-item; the key shape of `leyyo.sql.migrate.late-source` of sql-mono).
+  sub-item; the key shape of `leyyo.sql.migrate.late.source` of sql-mono).
   `WidecolumnMigrateHost.migrate` and `WidecolumnSeedHost.seed` are one bootstrap pass each, with no
   late pass: a connection attached after `migrate` ran gets no migrations in that start, one
   attached after `seed` ran no seeds either. That is still so; what changed is that it is no longer
   silent: `WidecolumnMigrateHost.migrate` (not in a task) observes the pool's watch (`observe` of
   `AttachWatch`, `@leyyo/core` 2.0.270, the floor of `@leyyo/widecolumn-migrate` since: told after
   `WidecolumnHost` took the connection, cannot refuse or break the attach), and an attach after a
-  pass logs the developer warning `leyyo.widecolumn.migrate.late-source` (`skipped`, `hint`, `fix`),
+  pass logs the developer warning `leyyo.widecolumn.migrate.late.source` (`skipped`, `hint`, `fix`),
   once per name: `skipped` names `migrations` when `WIDECOLUMN_MIGRATE_ON_START` is on and the
   migrate pass ran, `seeds` when `WIDECOLUMN_SEED_ON_START` is on and the seed pass ran. So one
   attached in a bootstrap hook between the two passes is warned of its migrations only: it still

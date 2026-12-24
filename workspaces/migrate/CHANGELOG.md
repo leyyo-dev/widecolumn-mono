@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.20 (2026-12-24)
+
+the warning of a late source is logged instead of refused (migrate.late.source)
+
 ## 2.0.19 (2026-12-23)
 
 a source attached after the start is opened, health-checked and closed (record-39)

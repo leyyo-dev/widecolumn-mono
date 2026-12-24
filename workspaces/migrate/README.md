@@ -108,7 +108,7 @@ closed and opens on its first call later.
 The migrations and the seeds run once each at start, over the connections attached by then. A
 connection attached after a pass (inside a later hook of the application, or while it runs) gets
 none of that pass, and a developer warning says so once per connection:
-`leyyo.widecolumn.migrate.late-source`, with `skipped` (`migrations`, `seeds`), a `hint` and a
+`leyyo.widecolumn.migrate.late.source`, with `skipped` (`migrations`, `seeds`), a `hint` and a
 `fix`; nothing is opened or run for it. Call `widecolumnMigrate.migrate(['--<tech>', name])` (and
 `widecolumnMigrate.seed`) after the attach, or attach it before the start runs the steps
 (`@OnBootstrap({ before: [WidecolumnHost] })`).
