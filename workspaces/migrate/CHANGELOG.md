@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.21 (2026-12-24)
+
+migrate: a source attached after the migrate pass of the bootstrap is migrated before its seeds (record-39)
+
 ## 2.0.20 (2026-12-24)
 
 the warning of a late source is logged instead of refused (migrate.late.source)
