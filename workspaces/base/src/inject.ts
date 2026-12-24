@@ -9,7 +9,7 @@ interface InjectWidecolumnOptions {
 }
 
 const injectWidecolumnDef = builtin('leyyo.widecolumn.InjectWidecolumn', () =>
-  registry.define<InjectWidecolumnOptions>({
+  registry.define<InjectWidecolumnOptions, 'accessor'>({
     fqn: 'leyyo.widecolumn.InjectWidecolumn',
     targets: ['accessor'],
     category: 'di',
