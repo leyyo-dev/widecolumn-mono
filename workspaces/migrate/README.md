@@ -111,6 +111,11 @@ the ready stage; one attached inside a ready hook at `verify`, before the applic
 running; its migrations always before its seeds, and a failing step stops the start
 (widecolumn-t199).
 
+An optional connection (`.optional()`) that is down at start stops nothing: the other connections
+get their steps, a warning is logged, and its own run when it is back, the migrations before the
+seeds, retried until they succeed (widecolumn-t201). A required one that is down stops the start
+(widecolumn-t202).
+
 A connection attached while the application runs gets nothing by itself, since no start is left to
 fail, and a developer warning says so once per connection: `leyyo.widecolumn.migrate.late.source`,
 with `skipped` (`migrations`, `seeds`), a `hint` and a `fix`; nothing is opened or run for it. Call

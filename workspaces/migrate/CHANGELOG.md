@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.22 (2026-12-24)
+
+migrate: an optional source that is down at start stops nothing, its steps run on its return
+
 ## 2.0.21 (2026-12-24)
 
 migrate: a source attached after the migrate pass of the bootstrap is migrated before its seeds (record-39)

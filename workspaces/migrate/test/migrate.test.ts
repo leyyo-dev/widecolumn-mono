@@ -16,12 +16,24 @@ import {
   packageAssets,
   tasks,
   type DeveloperError,
+  type HookSet,
 } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { locks } from '@leyyo/lock';
 import { fakeLockClock } from '@leyyo/lock-testing';
-import { WidecolumnHost, widecolumns, type WidecolumnBase } from '@leyyo/widecolumn';
-import { WidecolumnMemory } from '@leyyo/widecolumn/testing';
+import {
+  WidecolumnHost,
+  widecolumns,
+  type WidecolumnBase,
+  WidecolumnUnavailableError,
+  type WidecolumnSettings,
+  type WidecolumnHook,
+} from '@leyyo/widecolumn';
+import {
+  WidecolumnMemory,
+  WidecolumnMemorySetup,
+  type WidecolumnMemoryOptions,
+} from '@leyyo/widecolumn/testing';
 import { WidecolumnCassandra } from '@leyyo/widecolumn-cassandra';
 import { cassandra } from '@leyyo/widecolumn-cassandra/sdk';
 import {
@@ -243,6 +255,39 @@ describe.skipIf(points === undefined)('Cassandra', () => {
     }
   }, 60_000);
 });
+
+/** A memory database that cannot open while its name is in `FlakyMemory.down`: a server that is down. */
+class FlakyMemory extends WidecolumnMemory {
+  static readonly down = new Set<string>();
+
+  static override create(name?: string): WidecolumnMemorySetup {
+    return new WidecolumnMemorySetup(
+      name,
+      (settings, n, _library, hooks) => new FlakyMemory(n, settings, hooks),
+      undefined,
+    );
+  }
+
+  protected constructor(
+    name: string,
+    settings: WidecolumnSettings<WidecolumnMemoryOptions, WidecolumnMemoryOptions>,
+    hooks: HookSet<WidecolumnHook> | undefined,
+  ) {
+    super(name, settings, hooks);
+  }
+
+  protected override open(): ReturnType<WidecolumnMemory['open']> {
+    return FlakyMemory.down.has(this.name)
+      ? Promise.reject(
+          new WidecolumnUnavailableError({
+            connection: this.name,
+            driver: this.tech,
+            op: 'connect',
+          }),
+        )
+      : super.open();
+  }
+}
 
 describe('migrations at start', () => {
   test('[widecolumn-t170] without WIDECOLUMN_MIGRATE_ON_START the host reads the history without the lock and warns of steps the code lacks; a missing history table stays missing', async () => {
@@ -527,6 +572,69 @@ describe('migrations at start', () => {
       await lifecycle.stop();
       connections.$testReset();
       developerWarnings.$testReset();
+    }
+  });
+
+  test('[widecolumn-t201] an optional wide-column connection that is down at start stops nothing: the others are migrated and seeded, its own steps run when it is back, migrations before seeds', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    const ran: string[] = [];
+    loadOnStart();
+    lateSteps('main', ran);
+    lateSteps('reports', ran);
+    FlakyMemory.down.add('reports');
+    FlakyMemory.create('reports').configure({}).optional().attach();
+    WidecolumnMemory.create().configure({}).attach();
+    const lifecycle = testTool.lifecycle([
+      WidecolumnSeedHost,
+      WidecolumnMigrateHost,
+      WidecolumnHost,
+    ]);
+    await lifecycle.start();
+    try {
+      testMatch.same(ran, ['main migrated', 'main seeded']);
+      const reports = connections.find('widecolumn', 'reports');
+      assert.equal(reports?.isUp, false);
+      FlakyMemory.down.clear();
+      await vi.advanceTimersByTimeAsync(1000);
+      assert.equal(reports.isUp, true);
+      testMatch.same(ran.slice(2), ['reports migrated', 'reports seeded']);
+      // Done once: a later return runs nothing again.
+      reports.report(new WidecolumnUnavailableError({ connection: 'reports', op: 'test' }));
+      reports.report();
+      await vi.advanceTimersByTimeAsync(1000);
+      assert.equal(ran.length, 4);
+    } finally {
+      FlakyMemory.down.clear();
+      vi.useRealTimers();
+      await lifecycle.stop();
+      connections.$testReset();
+    }
+  });
+
+  test('[widecolumn-t202] a required wide-column connection that is down for its steps stops the start, also next to an optional one that is down', async () => {
+    const ran: string[] = [];
+    loadOnStart();
+    lateSteps('main', ran);
+    lateSteps('reports', ran);
+    ['main', 'reports'].forEach((name) => FlakyMemory.down.add(name));
+    FlakyMemory.create('reports').configure({ eager: false }).optional().attach();
+    FlakyMemory.create().configure({ eager: false }).attach();
+    const lifecycle = testTool.lifecycle([
+      WidecolumnSeedHost,
+      WidecolumnMigrateHost,
+      WidecolumnHost,
+    ]);
+    try {
+      const error = (await testTool.rejectionOf(lifecycle.start())) as DeveloperError;
+      testMatch.like(error.params, { target: 'WidecolumnMigrateHost', member: 'migrate' });
+      const [cause] = error.$causes;
+      assert.ok(cause instanceof WidecolumnUnavailableError);
+      assert.equal(cause.params['connection'], 'main');
+      assert.equal(lifecycle.state, 'failed');
+      testMatch.same(ran, []);
+    } finally {
+      FlakyMemory.down.clear();
+      connections.$testReset();
     }
   });
 });
