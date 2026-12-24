@@ -43,16 +43,17 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "test:dist": "vitest run --mode dist",
-    "check": "npm run x:type && npm run lint && npm run format && npm run knip && npm run test",
+    "check": "npm run x:type && npm run lint && npm run format && npm run knip && npm run x:lists && npm run test",
     "fix": "npm run format:fix && npm run lint:fix",
     "clean": "npm run clean --workspaces",
     "knip": "knip",
     "prepare": "git config core.hooksPath .githooks || exit 0",
-    "x:type": "tsc -p tsconfig.json && npm run x:type --workspaces"
+    "x:type": "tsc -p tsconfig.json && npm run x:type --workspaces",
+    "x:lists": "leyyo-build lists workspaces/* --check"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@leyyo/build": "^2.0.68",
+    "@leyyo/build": "^2.0.72",
     "@leyyo/cli-eslint": "^2.0.53",
     "@leyyo/cli-ts": "^2.0.47",
     "@leyyo/core": "^2.0.249",

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.29 (2026-12-24)
+
+READMEs: the lists of environment keys, errors, codes and literals written by leyyo-build lists and checked with the others (broker-11)
+
 ## 2.0.28 (2026-12-23)
 
 tests: suites against real servers record their run with vitestKit.useRealRun (site-33)

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.41 (2026-12-24)
+
+READMEs: the lists of environment keys, errors, codes and literals written by leyyo-build lists and checked with the others (broker-11)
+
 ## 2.0.40 (2026-12-23)
 
 a source attached after the start is opened, health-checked and closed (record-39)

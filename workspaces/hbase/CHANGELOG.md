@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.26 (2026-12-24)
+
+READMEs: the lists of environment keys, errors, codes and literals written by leyyo-build lists and checked with the others (broker-11)
+
 ## 2.0.25 (2026-12-23)
 
 real-server fixes: an HBase prefix scan sends a key range; the VictoriaMetrics suite flushes before it reads (widecolumn-188, timeseries-216)

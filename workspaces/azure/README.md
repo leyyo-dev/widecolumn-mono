@@ -104,9 +104,6 @@ every exception is listed in the health output (`transport-exceptions`, widecolu
 
 | Key                                            | Type                 | Default    | Secret | Aliases |
 | ---------------------------------------------- | -------------------- | ---------- | ------ | ------- |
-| `WIDECOLUMN_AZURE_CONNECTION_STRING`           | text \| undefined    | (optional) | secret |         |
-| `WIDECOLUMN_AZURE_URL`                         | text \| undefined    | (optional) | secret |         |
-| `WIDECOLUMN_AZURE_INSECURE_REASON`             | text \| undefined    | (optional) |        |         |
 | `WIDECOLUMN_AZURE_TENANT_ID`                   | text \| undefined    | (optional) |        |         |
 | `WIDECOLUMN_AZURE_CLIENT_ID`                   | text \| undefined    | (optional) |        |         |
 | `WIDECOLUMN_AZURE_CLIENT_SECRET`               | text \| undefined    | (optional) | secret |         |
@@ -115,6 +112,9 @@ every exception is listed in the health output (`transport-exceptions`, widecolu
 | `WIDECOLUMN_AZURE_FEDERATED_TOKEN_FILE`        | text \| undefined    | (optional) |        |         |
 | `WIDECOLUMN_AZURE_MANAGED_IDENTITY_CLIENT_ID`  | text \| undefined    | (optional) |        |         |
 | `WIDECOLUMN_AZURE_AUTHORITY_HOST`              | text \| undefined    | (optional) |        |         |
+| `WIDECOLUMN_AZURE_CONNECTION_STRING`           | text \| undefined    | (optional) | secret |         |
+| `WIDECOLUMN_AZURE_URL`                         | text \| undefined    | (optional) | secret |         |
+| `WIDECOLUMN_AZURE_INSECURE_REASON`             | text \| undefined    | (optional) |        |         |
 | `WIDECOLUMN_AZURE_TIMEOUT_MS`                  | integer \| undefined | (optional) |        |         |
 | `WIDECOLUMN_AZURE_MAX_SCAN_ROWS`               | integer \| undefined | (optional) |        |         |
 | `WIDECOLUMN_AZURE_MAX_TABLES`                  | integer \| undefined | (optional) |        |         |
@@ -130,9 +130,10 @@ The package defines no error classes.
 
 The codes of the `DeveloperError`s the package throws: a mistake in the code or its setup, never a runtime failure.
 
-| Code                                     | Message                                                                       |
-| ---------------------------------------- | ----------------------------------------------------------------------------- |
-| `leyyo.widecolumn.azure.missing-account` | An Azure Table connection needs a connection string or the URL of its account |
+| Code                                         | Message                                                                       |
+| -------------------------------------------- | ----------------------------------------------------------------------------- |
+| `leyyo.widecolumn.azure.missing-account`     | An Azure Table connection needs a connection string or the URL of its account |
+| `leyyo.widecolumn.azure.repeated-credential` | An Azure Table connection takes one credential                                |
 
 ## Literals
 

@@ -123,7 +123,11 @@ The package defines no error classes.
 
 ## Developer error codes
 
-The package defines no developer error codes.
+The codes of the `DeveloperError`s the package throws: a mistake in the code or its setup, never a runtime failure.
+
+| Code                             | Message                                                      |
+| -------------------------------- | ------------------------------------------------------------ |
+| `leyyo.widecolumn.invalid-check` | HBase checks a missing cell only when putIf writes that cell |
 
 ## Literals
 

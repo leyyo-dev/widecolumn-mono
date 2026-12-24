@@ -264,14 +264,14 @@ against the memory database on every test run.
 
 The error classes the package defines.
 
-| Error                           | Extends                   | Message                                                                                 |
-| ------------------------------- | ------------------------- | --------------------------------------------------------------------------------------- |
-| `WidecolumnAuthenticationError` | `BaseError`               | Wide-column database {{connection}} refused the credentials or a right ({{op}})         |
-| `WidecolumnDatabaseError`       | `BaseError`               | Wide-column database {{connection}} failed ({{op}})                                     |
-| `WidecolumnQueryError`          | `BaseError`               | Wide-column database {{connection}} could not run the operation ({{op}})                |
-| `WidecolumnQuotaError`          | `TooManyRequestsError`    | Wide-column database {{connection}} refused the operation: a limit was reached ({{op}}) |
-| `WidecolumnTimeoutError`        | `GatewayTimeoutError`     | Wide-column database {{connection}} did not finish the operation in time ({{op}})       |
-| `WidecolumnUnavailableError`    | `ServiceUnavailableError` | Wide-column database {{connection}} is unavailable ({{op}})                             |
+| Error                           | Status | Extends                   | Message                                                                                 |
+| ------------------------------- | ------ | ------------------------- | --------------------------------------------------------------------------------------- |
+| `WidecolumnAuthenticationError` | 500    | `BaseError`               | Wide-column database {{connection}} refused the credentials or a right ({{op}})         |
+| `WidecolumnDatabaseError`       | 500    | `BaseError`               | Wide-column database {{connection}} failed ({{op}})                                     |
+| `WidecolumnQueryError`          | 500    | `BaseError`               | Wide-column database {{connection}} could not run the operation ({{op}})                |
+| `WidecolumnQuotaError`          | 429    | `TooManyRequestsError`    | Wide-column database {{connection}} refused the operation: a limit was reached ({{op}}) |
+| `WidecolumnTimeoutError`        | 504    | `GatewayTimeoutError`     | Wide-column database {{connection}} did not finish the operation in time ({{op}})       |
+| `WidecolumnUnavailableError`    | 503    | `ServiceUnavailableError` | Wide-column database {{connection}} is unavailable ({{op}})                             |
 
 ## Counters
 
@@ -384,35 +384,36 @@ const isMine = await db.putIf(
 
 The codes of the `DeveloperError`s the package throws: a mistake in the code or its setup, never a runtime failure.
 
-| Code                                 | Message                                                                                                     |
-| ------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
-| `leyyo.core.setup.attached`          | This wide-column setup is already attached; create a new one                                                |
-| `leyyo.widecolumn.eager-request`     | ${driver} (${this.name}) opens a client per request and cannot open at start (${given})                     |
-| `leyyo.widecolumn.duplicate-name`    | A wide-column connection of this name is already attached                                                   |
-| `leyyo.widecolumn.invalid-check`     | A conditional write names one cell (`family:qualifier`); a check of a missing cell writes that cell         |
-| `leyyo.widecolumn.invalid-column`    | A column is a family (`profile`) or a family and a qualifier (`profile:name`)                               |
-| `leyyo.widecolumn.invalid-family`    | A wide-column table needs at least one column family                                                        |
-| `leyyo.widecolumn.invalid-key`       | A row key is not empty                                                                                      |
-| `leyyo.widecolumn.invalid-limit`     | The limit of a scan is a positive integer (one above `maxScanRows` is lowered)                              |
-| `leyyo.widecolumn.invalid-option`    | A limit of the options (`timeoutMs`, `maxScanRows`, a driver's own) is a whole number from 0 to its maximum |
-| `leyyo.widecolumn.invalid-name`      | A wide-column connection name is kebab-case                                                                 |
-| `leyyo.widecolumn.invalid-qualifier` | A qualifier is not empty                                                                                    |
-| `leyyo.widecolumn.invalid-range`     | A scan takes a prefix or a range of keys, not both                                                          |
-| `leyyo.widecolumn.invalid-table`     | A table needs a name                                                                                        |
-| `leyyo.widecolumn.invalid-timestamp` | The timestamp of a write is a whole number of milliseconds since the epoch, from 1                          |
-| `leyyo.widecolumn.invalid-ttl`       | A time to live is a whole number of seconds from 1                                                          |
-| `leyyo.widecolumn.invalid-versions`  | A number of versions is a whole number from 1                                                               |
-| `leyyo.widecolumn.missing-options`   | A wide-column setup needs .configure(...) before .attach()                                                  |
-| `leyyo.widecolumn.no-cell-ttl`       | ${driver} (${this.name}) has no time to live per write                                                      |
-| `leyyo.widecolumn.no-family-ttl`     | ${driver} (${this.name}) has no time to live per family                                                     |
-| `leyyo.widecolumn.no-scan`           | This wide-column database keeps no key order; read rows by key or through native                            |
-| `leyyo.widecolumn.no-timestamps`     | ${driver} (${this.name}) sets the time of a write itself and keeps no timestamp a caller can give or read   |
-| `leyyo.widecolumn.no-versions`       | ${driver} (${this.name}) keeps one version of a cell                                                        |
-| `leyyo.widecolumn.not-found`         | No wide-column connection of this name                                                                      |
-| `leyyo.widecolumn.not-open`          | The native client exists once the connection is open                                                        |
-| `leyyo.widecolumn.unsupported-scope` | ${driver} (${this.name}) does not run with the connection scope ${scope}                                    |
-| `leyyo.core.setup.repeated-option`   | .${method}() can be called once on a wide-column setup                                                      |
-| `leyyo.widecolumn.wrong-class`       | The wide-column connection of this name is of another class                                                 |
+| Code                                 | Message                                                                                                                                                        |
+| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `leyyo.widecolumn.duplicate-key`     | putMany got the key \<row.key> twice                                                                                                                           |
+| `leyyo.widecolumn.duplicate-name`    | A wide-column connection of this name is already attached                                                                                                      |
+| `leyyo.widecolumn.eager-request`     | \<driver> (\<name>) opens a client per request and cannot open at start (\<given>)                                                                             |
+| `leyyo.widecolumn.invalid-check`     | A conditional write names one cell (`family:qualifier`); a check of a missing cell writes that cell                                                            |
+| `leyyo.widecolumn.invalid-column`    | A column is a family (`profile`) or a family and a qualifier (`profile:name`)                                                                                  |
+| `leyyo.widecolumn.invalid-family`    | A wide-column table needs at least one column family / The family \<next.name> is given twice with different settings / A column family has a name without `:` |
+| `leyyo.widecolumn.invalid-increment` | by is not an integer                                                                                                                                           |
+| `leyyo.widecolumn.invalid-key`       | A row key is not empty                                                                                                                                         |
+| `leyyo.widecolumn.invalid-limit`     | The limit of a scan is a positive integer                                                                                                                      |
+| `leyyo.widecolumn.invalid-name`      | A wide-column connection name is kebab-case                                                                                                                    |
+| `leyyo.widecolumn.invalid-option`    | A limit of a wide-column connection is a whole number from 0 to its maximum                                                                                    |
+| `leyyo.widecolumn.invalid-qualifier` | A qualifier is not empty                                                                                                                                       |
+| `leyyo.widecolumn.invalid-range`     | A scan takes after or start, not both / A scan takes a prefix or a range of keys, not both / The start of a scan comes before its end                          |
+| `leyyo.widecolumn.invalid-table`     | A table needs a name                                                                                                                                           |
+| `leyyo.widecolumn.invalid-timestamp` | The timestamp of a write is a whole number of milliseconds since the epoch, from 1                                                                             |
+| `leyyo.widecolumn.invalid-ttl`       | A time to live is a whole number of seconds from 1                                                                                                             |
+| `leyyo.widecolumn.invalid-versions`  | A number of versions is a whole number from 1                                                                                                                  |
+| `leyyo.widecolumn.missing-options`   | A wide-column setup needs .configure(...) before .attach()                                                                                                     |
+| `leyyo.widecolumn.no-cell-ttl`       | \<driver> (\<name>) has no time to live per write                                                                                                              |
+| `leyyo.widecolumn.no-family-ttl`     | \<driver> (\<name>) has no time to live per family                                                                                                             |
+| `leyyo.widecolumn.no-scan`           | This wide-column database keeps no key order; read rows by key or through native                                                                               |
+| `leyyo.widecolumn.no-timestamps`     | \<driver> (\<name>) sets the time of a write itself and keeps no timestamp a caller can give or read                                                           |
+| `leyyo.widecolumn.no-versions`       | \<driver> (\<name>) keeps one version of a cell                                                                                                                |
+| `leyyo.widecolumn.not-found`         | No wide-column connection of this name                                                                                                                         |
+| `leyyo.widecolumn.not-open`          | The native client exists once the connection is open                                                                                                           |
+| `leyyo.widecolumn.too-many-keys`     | findMany reads at most 1000 keys, not \<unique.length> / putMany writes at most 1000 rows, not \<rows.length>                                                  |
+| `leyyo.widecolumn.unsupported-scope` | \<driver> (\<name>) does not run with the connection scope \<scope>                                                                                            |
+| `leyyo.widecolumn.wrong-class`       | The wide-column connection of this name is of another class                                                                                                    |
 
 ## Literals
 
