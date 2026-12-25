@@ -130,7 +130,7 @@ export class WidecolumnHost {
     return {
       area: 'widecolumn',
       name: database.name,
-      open: () => database.connect(),
+      open: (signal?: AbortSignal) => database.connect(signal),
       probe: () => connections.probe(database),
       unavailable: () =>
         new WidecolumnUnavailableError({

@@ -344,6 +344,10 @@ if (db.hasCellTtl) {
   (widecolumn-t175). A cell past its time is never read, also while the database still holds it
   (Bigtable collects its garbage later; widecolumn-t180).
 - A table that exists keeps the versions and the time to live it has; `createTable` changes none.
+- Never give a `timestampMs` in the future to a cell that `putIf` or a plain `put` writes later: a
+  read takes the newest cell, so on HBase and Cassandra the later write stays unseen until that time
+  has come, although it was applied. On Bigtable `putIf` removes such versions of the cells it writes
+  (widecolumn-t207).
 - `putIf`, `deleteIf` and `increment` take no timestamp and no time to live. A delete removes every
   version (on Cassandra a cell with a later timestamp than the delete stays).
 - The metrics count `findVersions` as the operation `find-versions`.

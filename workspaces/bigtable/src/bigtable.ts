@@ -388,19 +388,36 @@ export class WidecolumnBigtable extends WidecolumnBase<Instance, WidecolumnBigta
     check: WidecolumnRawCheck,
     cells: WidecolumnRawCells,
   ): Promise<boolean> {
-    const insert = { method: 'insert', data: this._dataOf(cells) };
+    // The library stamps a cell with the client's clock, and a read takes the newest one. Beside a
+    // cell with a later time (a pod whose clock is ahead, a `put` with a `timestampMs` in the
+    // future) the write would answer `true` and never be read, so the cells it writes over lose
+    // every version from its own time on, in the same atomic mutation; the older ones stay.
+    const nowMs = Date.now();
+    const start = new Date(nowMs);
+    const write = [
+      {
+        method: 'delete',
+        data: [...cells].flatMap(([family, values]) =>
+          [...values.keys()].map((qualifier) => ({
+            column: `${family}:${qualifier}`,
+            time: { start },
+          })),
+        ),
+      },
+      { method: 'insert', data: this._dataOf(cells, { timestampMs: nowMs }) },
+    ];
     const filter = this._checkFilterOf(check, await this._keptOf(native, table));
     const row = native.table(table).row(key);
     if (check.value === undefined) {
       // The predicate matches when the cell exists; the cells go in only when it does not.
       const [matched] = await row.filter(filter, {
-        onNoMatch: [insert],
+        onNoMatch: write,
         ...this._gaxOption(),
       });
       return matched !== true;
     }
     const [matched] = await row.filter(filter, {
-      onMatch: [insert],
+      onMatch: write,
       ...this._gaxOption(),
     });
     return matched === true;

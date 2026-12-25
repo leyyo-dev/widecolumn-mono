@@ -1,4 +1,4 @@
-import { afterEach, describe, test, vi } from 'vitest';
+import { afterEach, describe, onTestFinished, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { config, envSource, Logger, registry, Sealed } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
@@ -48,6 +48,28 @@ describe.skipIf(instance === undefined || endpoint === undefined)('Bigtable emul
     gaps: {
       '5.2': 'the emulator answers an unknown family with INTERNAL, Bigtable with NOT_FOUND',
     },
+  });
+
+  test('[widecolumn-t207] putIf over a cell stamped in the future is read back, and a second taker is refused', async () => {
+    const table = `future_${String(Date.now())}`;
+    const db = WidecolumnBigtable.create('future').configure(options).attach();
+    await db.connect();
+    onTestFinished(async () => {
+      await db.dropTable(table);
+      await db.close();
+    });
+    await db.createTable(table, ['f']);
+    await db.put(table, 'k', { f: { q: 'v1', r: 'r1' } }, { timestampMs: Date.now() + 60_000 });
+    const check = { column: 'f:q', value: 'v1' };
+    assert.equal(await db.putIf(table, 'k', check, { f: { q: 'v2', r: 'r2' } }), true);
+    testMatch.same((await db.find(table, 'k'))?.cells, { f: { q: 'v2', r: 'r2' } });
+    assert.equal(await db.putIf(table, 'k', check, { f: { q: 'v3' } }), false);
+    // An older version stays: only what is newer than the write goes.
+    assert.equal(
+      await db.putIf(table, 'k', { column: 'f:q', value: 'v2' }, { f: { q: 'v4' } }),
+      true,
+    );
+    assert.equal((await db.find(table, 'k'))?.cells['f']?.['q'], 'v4');
   });
 });
 

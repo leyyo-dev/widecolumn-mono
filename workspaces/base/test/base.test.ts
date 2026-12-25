@@ -489,6 +489,36 @@ describe('connect in flight', () => {
   });
 });
 
+describe('an aborted open', () => {
+  test('[widecolumn-t206] an open its caller aborts fails at once, so the next connect opens again; the late client is closed', async () => {
+    const db = FakeDatabase.create('aborted').configure({}).attach();
+    let release = (): void => undefined;
+    db.openGate = new Promise((resolve) => {
+      release = resolve;
+    });
+    const controller = new AbortController();
+    const connecting = db.connect(controller.signal);
+    // The open is on its way.
+    await new Promise((resolve) => setTimeout(resolve, 1));
+    controller.abort();
+    await assert.rejects(connecting, WidecolumnUnavailableError);
+    db.openGate = undefined;
+    // Aborted before it begins: nothing is opened.
+    await assert.rejects(db.connect(controller.signal), WidecolumnUnavailableError);
+    assert.equal(db.clients.length, 0);
+    await db.connect(new AbortController().signal);
+    const live = db.native;
+    release();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    assert.equal(db.native, live);
+    testMatch.same(
+      db.clients.map((c) => c.isClosed),
+      [false, true],
+    );
+    await db.close();
+  });
+});
+
 describe('default limits', () => {
   test('[widecolumn-t84] an operation has a 5-minute limit by default; the options change it, 0 turns it off', async () => {
     const plain = await opened('plain');
