@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/widecolumn-azure",
-  "version": "2.0.30",
+  "version": "2.0.31",
   "description": "The Azure Table Storage driver of the Leyyo wide-column base, on @azure/data-tables; also Azure Cosmos DB for Table",
   "keywords": [
     "leyyo",
@@ -48,7 +48,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "build": "rimraf dist && tsc -p tsconfig.build.json && node -e \"const fs=require('node:fs');fs.existsSync('src/assets')&&fs.cpSync('src/assets','dist/assets',{recursive:true})\" && leyyo-build manifest",
+    "build": "leyyo build",
     "test": "vitest run",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
@@ -64,13 +64,13 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/cloud-azure": "^0.1.0",
-    "@leyyo/core": "^2.0.317",
+    "@leyyo/cloud-azure": "^0.1.13",
+    "@leyyo/core": "^2.0.322",
     "@leyyo/widecolumn": "^2.0.34"
   },
   "devDependencies": {
-    "@leyyo/cloud-azure": "^0.1.0",
-    "@leyyo/core": "^2.0.317",
+    "@leyyo/cloud-azure": "^0.1.13",
+    "@leyyo/core": "^2.0.322",
     "@leyyo/widecolumn": "*",
     "@leyyo/widecolumn-testing": "*"
   },

@@ -1,6 +1,6 @@
 import { afterEach, describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { errorTexts } from '@leyyo/core';
+import { errorI18n } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   WidecolumnAuthenticationError,
@@ -37,7 +37,7 @@ describe('the memory database', () => {
       json.message,
       'Wide-column database could not increment the cell: it does not hold a counter',
     );
-    assert.equal(errorTexts.localize(error), json.message);
+    assert.equal(errorI18n.localize(error), json.message);
     await db.close();
   });
 

@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/widecolumn-hbase",
-  "version": "2.0.27",
+  "version": "2.0.28",
   "description": "The HBase driver of the Leyyo wide-column base, over the HBase REST server through @leyyo/http",
   "keywords": [
     "leyyo",
@@ -42,7 +42,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "build": "rimraf dist && tsc -p tsconfig.build.json && node -e \"const fs=require('node:fs');fs.existsSync('src/assets')&&fs.cpSync('src/assets','dist/assets',{recursive:true})\" && leyyo-build manifest",
+    "build": "leyyo build",
     "test": "vitest run",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
@@ -58,16 +58,16 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/common-http": "^2.0.0",
-    "@leyyo/core": "^2.0.317",
-    "@leyyo/http": "^2.0.46",
+    "@leyyo/common-http": "^2.0.103",
+    "@leyyo/core": "^2.0.322",
+    "@leyyo/http": "^2.0.75",
     "@leyyo/widecolumn": "^2.0.39"
   },
   "devDependencies": {
-    "@leyyo/common-http": "^2.0.0",
-    "@leyyo/core": "^2.0.317",
-    "@leyyo/http": "^2.0.46",
-    "@leyyo/http-axios": "^2.0.0",
+    "@leyyo/common-http": "^2.0.103",
+    "@leyyo/core": "^2.0.322",
+    "@leyyo/http": "^2.0.75",
+    "@leyyo/http-axios": "^2.0.34",
     "@leyyo/widecolumn": "*",
     "@leyyo/widecolumn-testing": "*"
   }
