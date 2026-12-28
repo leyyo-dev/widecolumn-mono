@@ -10,9 +10,10 @@ import type { NamedKeyCredential } from '@azure/data-tables';
 import type { SASCredential, TokenCredential } from '@azure/core-auth';
 import type { WidecolumnOptions } from '@leyyo/widecolumn';
 import { azureCredentials, type AzureCredentialsOptions } from '@leyyo/cloud-azure';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The FQN of `WidecolumnAzureConfig`, its token in `.configure(...)`. */
-export const WIDECOLUMN_AZURE_CONFIG = 'leyyo.widecolumn.azure.WidecolumnAzureConfig';
+export const WIDECOLUMN_AZURE_CONFIG = FQN.of('WidecolumnAzureConfig');
 
 /**
  * The options of an Azure Table connection, as its config carries them: a connection string, or

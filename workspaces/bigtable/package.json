@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/widecolumn-bigtable",
-  "version": "2.0.32",
+  "version": "2.0.33",
   "description": "The Bigtable driver of the Leyyo wide-column base, on @google-cloud/bigtable",
   "keywords": [
     "leyyo",
@@ -66,12 +66,12 @@
   },
   "peerDependencies": {
     "@leyyo/cloud-gcp": "^0.1.0",
-    "@leyyo/core": "^2.0.144",
+    "@leyyo/core": "^2.0.317",
     "@leyyo/widecolumn": "^2.0.39"
   },
   "devDependencies": {
     "@leyyo/cloud-gcp": "^0.1.0",
-    "@leyyo/core": "^2.0.144",
+    "@leyyo/core": "^2.0.317",
     "@leyyo/widecolumn": "*",
     "@leyyo/widecolumn-testing": "*"
   },

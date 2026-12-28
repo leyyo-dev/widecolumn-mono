@@ -1,4 +1,4 @@
-import './guard.ts';
+import './leyyo/guard.ts';
 
 export {
   WIDECOLUMN_CASSANDRA_DEFUNCT_READ_TIMEOUT_THRESHOLD,

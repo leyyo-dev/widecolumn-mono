@@ -8,9 +8,10 @@ import {
 } from '@leyyo/core';
 import type { BasicAuthProvider, BasicCredentials, TokenProvider } from '@leyyo/http';
 import type { WidecolumnOptions } from '@leyyo/widecolumn';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The FQN of `WidecolumnHbaseConfig`, its token in `.configure(...)`. */
-export const WIDECOLUMN_HBASE_CONFIG = 'leyyo.widecolumn.hbase.WidecolumnHbaseConfig';
+export const WIDECOLUMN_HBASE_CONFIG = FQN.of('WidecolumnHbaseConfig');
 
 /**
  * The options of an HBase connection as its config carries them: the REST server, the namespace

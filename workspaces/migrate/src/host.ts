@@ -2,7 +2,7 @@ import { config, developerWarnings, Injectable, OnBootstrap, OnVerify } from '@l
 import { WidecolumnHost, widecolumns } from '@leyyo/widecolumn';
 import { createStartRuns, migrateHooks } from '@leyyo/migrate';
 import { widecolumnArea } from './area.ts';
-import { WidecolumnMigrateConfig, WidecolumnSeedConfig } from './config.ts';
+import { WidecolumnMigrateConfig, WidecolumnSeedConfig } from './config/migrate.config.ts';
 
 /** The longest timeout a Node.js timer takes: the hooks wait as long as the steps take. */
 const MAX_TIMER_MS = 2_147_483_647;

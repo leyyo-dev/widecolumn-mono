@@ -1,5 +1,5 @@
 import { ErrorDef, ServiceUnavailableError } from '@leyyo/core';
-import { FQN } from '../namespace.ts';
+import { FQN } from '../leyyo/namespace.ts';
 import { WIDECOLUMN_INTERNAL_PARAMS } from './internal-params.ts';
 
 /**

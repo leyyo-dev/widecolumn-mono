@@ -1,5 +1,11 @@
 dist/
 coverage/
+commands/
 **/src/assets/
+**/src/gen/
+**/test/assets/
+**/test/fixture/client*/
+**/.lambda/
 package-lock.json
+workspaces.md
 .idea/

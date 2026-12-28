@@ -1,4 +1,4 @@
-import './guard.ts';
+import './leyyo/guard.ts';
 
 export { WidecolumnHbase, WidecolumnHbaseSetup } from './hbase.ts';
 export {

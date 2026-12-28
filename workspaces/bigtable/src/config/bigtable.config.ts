@@ -8,9 +8,10 @@ import {
 } from '@leyyo/core';
 import type { WidecolumnOptions } from '@leyyo/widecolumn';
 import { gcpCredentials, type GcpCredentialsOptions } from '@leyyo/cloud-gcp';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The FQN of `WidecolumnBigtableConfig`, its token in `.configure(...)`. */
-export const WIDECOLUMN_BIGTABLE_CONFIG = 'leyyo.widecolumn.bigtable.WidecolumnBigtableConfig';
+export const WIDECOLUMN_BIGTABLE_CONFIG = FQN.of('WidecolumnBigtableConfig');
 
 /**
  * The options of a Bigtable connection: the project and the credentials of `@leyyo/cloud-gcp` (a

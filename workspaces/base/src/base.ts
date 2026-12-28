@@ -21,8 +21,9 @@ import { widecolumnHooks, type WidecolumnHook } from './hooks.ts';
 import { widecolumnMetrics, type WidecolumnOperation } from './metrics.ts';
 import type { WidecolumnConnectionScope } from './widecolumn-connection-scope.ts';
 import { widecolumnCounter } from './widecolumn-counter.ts';
+import { FQN } from './leyyo/namespace.ts';
 
-const log = logger.named('leyyo.widecolumn.WidecolumnBase');
+const log = logger.named(FQN.of('WidecolumnBase'));
 
 /** One of the error classes of the package; a driver maps the errors of its library to them. */
 export type WidecolumnErrorClass =
@@ -1026,6 +1027,7 @@ export abstract class WidecolumnBase<
   /** The developer error of a feature the database lacks (`prd.5.5`), as `no-scan`. */
   private _unsupported(code: string, why: string, fix: string): DeveloperError {
     const driver = this.constructor.name;
+    // eslint-disable-next-line leyyo/developer-error-key -- the callers pass the rest of the key as a literal
     return new DeveloperError(`leyyo.widecolumn.${code}`, `${driver} (${this.name}) ${why}`, {
       connection: this.name,
       driver: this.tech,

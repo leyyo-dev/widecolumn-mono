@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.14 (2026-12-28)
+
+the leyyo files stand in src/leyyo/ and names are FQN.of (fil.2); the system files are the ones every repository shares (tol.3.1); every lint rule of leyyo is on
+
 ## 2.0.13 (2026-12-23)
 
 widecolumn: testing and drivers need @leyyo/widecolumn 2.0.39

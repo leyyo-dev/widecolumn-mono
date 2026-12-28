@@ -1,6 +1,7 @@
 import { builtin, connections, registry } from '@leyyo/core';
 import type { WidecolumnBase } from './base.ts';
 import { widecolumns, type WidecolumnBaseClass } from './pool.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 /** What `@InjectWidecolumn` was given. */
 interface InjectWidecolumnOptions {
@@ -8,9 +9,9 @@ interface InjectWidecolumnOptions {
   readonly name?: string;
 }
 
-const injectWidecolumnDef = builtin('leyyo.widecolumn.InjectWidecolumn', () =>
+const injectWidecolumnDef = builtin(FQN.of('InjectWidecolumn'), () =>
   registry.define<InjectWidecolumnOptions, 'accessor'>({
-    fqn: 'leyyo.widecolumn.InjectWidecolumn',
+    fqn: FQN.of('InjectWidecolumn'),
     targets: ['accessor'],
     category: 'di',
     tags: ['widecolumn'],

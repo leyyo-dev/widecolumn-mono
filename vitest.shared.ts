@@ -1,7 +1,7 @@
+import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { transform } from 'esbuild';
-import type { Plugin } from 'vite';
-import { vitestConditions } from '@leyyo/test/vitest';
+import { defaultServerConditions, type Plugin } from 'vite';
 import { defineConfig, type ViteUserConfig } from 'vitest/config';
 
 // Vite 8's Oxc transformer only transforms legacy (experimentalDecorators) decorators; it leaves
@@ -28,11 +28,52 @@ const tc39Decorators: Plugin = {
   },
 };
 
+/** The parts of a package.json read here. */
+interface PackageJson {
+  readonly name?: string;
+  readonly dependencies?: Readonly<Record<string, string>>;
+  readonly peerDependencies?: Readonly<Record<string, string>>;
+}
+
+/** The package.json of every folder in `folder`, relative to the root. */
+function packagesIn(folder: string): PackageJson[] {
+  const url = new URL(`${folder}/`, import.meta.url);
+  if (!fs.existsSync(url)) {
+    return [];
+  }
+  return fs
+    .readdirSync(url, { withFileTypes: true })
+    .map((d) => new URL(`${d.name}/package.json`, url))
+    .filter((f) => fs.existsSync(f))
+    .map((f) => JSON.parse(fs.readFileSync(f, 'utf8')) as PackageJson);
+}
+
+/**
+ * The installed leyyo packages that import a package of this repository (`@leyyo/outbox` in the
+ * repository of `@leyyo/queue`), directly or through another one. They run through Vite, so they
+ * reach the same source module as the tests; loaded by Node, they would follow the source
+ * condition into a .ts file whose decorators Node cannot run.
+ */
+function dependents(): string[] {
+  const own = new Set(packagesIn('workspaces').map((p) => p.name));
+  const installed = packagesIn('node_modules/@leyyo').filter((p) => !own.has(p.name));
+  const found = new Set<string>();
+  for (let size = -1; size !== found.size;) {
+    size = found.size;
+    for (const { name, dependencies, peerDependencies } of installed) {
+      const needs = Object.keys({ ...dependencies, ...peerDependencies });
+      if (name !== undefined && needs.some((n) => own.has(n) || found.has(n))) {
+        found.add(name);
+      }
+    }
+  }
+  return [...found];
+}
+
 /** What a config tests: test files and the files counted in coverage, relative to its folder. */
 interface LeyyoTestFiles {
   readonly include: readonly string[];
   readonly coverage: readonly string[];
-  readonly coverageExclude?: readonly string[];
 }
 
 /**
@@ -41,8 +82,10 @@ interface LeyyoTestFiles {
  */
 export function defineLeyyoConfig(files: LeyyoTestFiles): ReturnType<typeof defineConfig> {
   return defineConfig(({ mode }): ViteUserConfig => {
-    // Vite's server conditions without `module`, the repository's source first (@leyyo/test).
-    const conditions = vitestConditions.of(mode, '@leyyo/widecolumn-mono');
+    // The conditions Node itself has, so a test loads the file an application loads: without the
+    // bundler's `module` (the AWS SDK points it at files Node cannot load), with `module-sync`.
+    const server = [...defaultServerConditions.filter((c) => c !== 'module'), 'module-sync'];
+    const conditions = mode === 'dist' ? server : ['@leyyo/widecolumn-mono', ...server];
     return {
       oxc: false,
       plugins: [tc39Decorators],
@@ -54,14 +97,20 @@ export function defineLeyyoConfig(files: LeyyoTestFiles): ReturnType<typeof defi
         // Console output only for failing tests; stdout is silenced in vitest.setup.ts.
         silent: 'passed-only',
         setupFiles: [fileURLToPath(new URL('vitest.setup.ts', import.meta.url))],
+        server: { deps: { inline: dependents() } },
         reporters: ['tree'],
         environment: 'node',
         globals: false,
         restoreMocks: true,
+        // Tests of internal modules read it: under `dist` the package is the built copy.
+        env: { LEYYO_TEST_MODE: mode === 'dist' ? 'dist' : 'source' },
+        // Some tests run a whole TypeScript program or a server; 5 s time out under load.
+        testTimeout: 30_000,
         coverage: {
           provider: 'v8',
           include: [...files.coverage],
-          exclude: ['**/src/assets/**', ...(files.coverageExclude ?? [])],
+          // `main.ts` only starts an application; what it starts is tested through its own modules.
+          exclude: ['**/src/assets/**', '**/src/main.ts'],
           reporter: ['text', 'html', 'lcov'],
           thresholds: { lines: 80, functions: 80, branches: 80, statements: 80 },
         },

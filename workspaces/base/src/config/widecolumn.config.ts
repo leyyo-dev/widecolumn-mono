@@ -1,7 +1,8 @@
 import { Config, Field } from '@leyyo/core';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The FQN of `WidecolumnConfig`. */
-export const WIDECOLUMN_CONFIG = 'leyyo.widecolumn.WidecolumnConfig';
+export const WIDECOLUMN_CONFIG = FQN.of('WidecolumnConfig');
 
 /**
  * The settings of every wide-column connection of the process, `WIDECOLUMN_*`: operations force

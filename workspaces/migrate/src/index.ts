@@ -1,4 +1,4 @@
-import './guard.ts';
+import './leyyo/guard.ts';
 
 export {
   widecolumnArea,
@@ -12,7 +12,7 @@ export {
   WIDECOLUMN_SEED_CONFIG,
   WidecolumnMigrateConfig,
   WidecolumnSeedConfig,
-} from './config.ts';
+} from './config/migrate.config.ts';
 export { cqlSplitter, type CqlSplitter } from './cql-splitter.ts';
 export { WidecolumnMigrateHost, WidecolumnSeedHost } from './host.ts';
 export { WIDECOLUMN_MIGRATE_TABLE, WidecolumnMigrateTarget } from './migrate-target.ts';

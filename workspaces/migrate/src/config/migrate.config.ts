@@ -1,10 +1,11 @@
 import { Config, Field } from '@leyyo/core';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The FQN of `WidecolumnMigrateConfig`. */
-export const WIDECOLUMN_MIGRATE_CONFIG = 'leyyo.widecolumn.migrate.WidecolumnMigrateConfig';
+export const WIDECOLUMN_MIGRATE_CONFIG = FQN.of('WidecolumnMigrateConfig');
 
 /** The FQN of `WidecolumnSeedConfig`. */
-export const WIDECOLUMN_SEED_CONFIG = 'leyyo.widecolumn.migrate.WidecolumnSeedConfig';
+export const WIDECOLUMN_SEED_CONFIG = FQN.of('WidecolumnSeedConfig');
 
 /** Whether the migrations of the wide column databases run at start, `WIDECOLUMN_MIGRATE_*`. */
 @Config(WIDECOLUMN_MIGRATE_CONFIG, { prefix: 'WIDECOLUMN_MIGRATE' })

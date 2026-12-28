@@ -7,9 +7,10 @@ import {
   type TransportInsecure,
 } from '@leyyo/core';
 import type { WidecolumnOptions } from '@leyyo/widecolumn';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The FQN of `WidecolumnCassandraConfig`, its token in `.configure(...)`. */
-export const WIDECOLUMN_CASSANDRA_CONFIG = 'leyyo.widecolumn.cassandra.WidecolumnCassandraConfig';
+export const WIDECOLUMN_CASSANDRA_CONFIG = FQN.of('WidecolumnCassandraConfig');
 
 /**
  * The options of a Cassandra connection. The other options of cassandra-driver (`sslOptions` with a
