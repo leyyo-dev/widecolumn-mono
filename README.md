@@ -18,6 +18,8 @@
 <!-- banner:end -->
 <!-- prettier-ignore-end -->
 
+_Adapters for wide-column databases that use row keys and column families._
+
 🟩 leyyo
 🟩 monorepo
 
